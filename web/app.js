@@ -7,6 +7,9 @@ const PAGE = 500;                       // rows rendered at a time
 // Columns every printed row carries: they place the row in its source, and
 // are shown as the "Fonte" link, not as data (tools/build_site.py).
 const PLACE = ["year", "source_file", "pdf_page", "printed_page", "row_ord"];
+// The import's company number (lib/companies.py): not printed, so not on a
+// table page; CSV and SQL keep it.
+const IMPORT_IDS = ["id_ditta"];
 // Numbers that are identities, not amounts: never 2.025 for a year.
 const PLAIN = /^(year|anno|pdf_page|printed_page|row_ord|ordinal|pages|nr)$/;
 
@@ -385,7 +388,7 @@ function viewTabella(year, key, stampa) {
   const sql = `SELECT * FROM ${ident(meta.sql_table)}\nWHERE year = ${Number(year)}\nORDER BY row_ord`;
   const result = q(sql);
   const flags = result.columns.indexOf("flags");
-  const hide = [...PLACE];
+  const hide = [...PLACE, ...IMPORT_IDS];
   if (flags >= 0 && result.values.every(r => r[flags] == null)) hide.push("flags");
   const file = result.values.length ? result.values[0][result.columns.indexOf("source_file")] : null;
   const [view] = objects("SELECT definition FROM view_def WHERE year = ? AND table_key = ?", [year, key]);
