@@ -8,11 +8,17 @@ Reads `Out/<year>/armtrace-<year>.sqlite` (ExtractTables.py) and renders the
 chosen source pages beside the rows read from each. Per table: rows by kind,
 every check that is not a PASS, and for a FAIL on a subtotal the lines whose
 value equals the gap (a hint for the reviewer, never applied).
+
+The full page (review stop C) opens with the year's totals report, every
+table's checks by status, then the pilot tables and a sample of the others:
+`--sample N` tables drawn by authority, seeded by the year so the same
+database gives the same page.
 """
 import argparse
 import base64
 import html
 import json
+import random
 import re
 import sqlite3
 import sys
@@ -123,7 +129,51 @@ def sample_pages(year, key):
     return sorted({pdf[0], pdf[len(pdf) // 2], pdf[-1]}) if pdf else []
 
 
-def build(year, pages, path, db_path=None):
+STATUSES = ("PASS", "ROUNDING", "PRINT", "FAIL", "UNCHECKED")
+
+
+def totals_report(db):
+    """Every table's checks by status, and the year's sum: the totals report."""
+    rows = db.execute("SELECT table_key, status, count(*) FROM check_result GROUP BY 1, 2")
+    by = {}
+    for key, status, n in rows:
+        by.setdefault(key, {})[status] = n
+    keys = sorted(by, key=lambda k: (k.split("/")[0], k))
+    out = ["<h2>Totals report</h2><p class='note'>Every printed total, subtotal and "
+           "summary line, recomputed from the stored rows; cross-table checks (A2 = A1, "
+           "DOG M1 = M) counted under the summary table. ROUNDING: within 2 cents, or "
+           "judged rounding by the maintainer; PRINT: an error in the print "
+           "(lib/data/known.tsv).</p><table><tr><th>table</th>"
+           + "".join(f"<th>{s}</th>" for s in STATUSES) + "</tr>"]
+    year = {s: 0 for s in STATUSES}
+    for key in keys:
+        cells = []
+        for s in STATUSES:
+            n = by[key].get(s, 0)
+            year[s] += n
+            cells.append(f"<td class='{s if n and s != 'PASS' else ''}'>{n or ''}</td>")
+        out.append(f"<tr><td>{html.escape(key)}</td>{''.join(cells)}</tr>")
+    out.append("<tr><th>year</th>" + "".join(f"<th>{year[s]}</th>" for s in STATUSES)
+               + "</tr></table>")
+    return out
+
+
+def sample(year, n, skip):
+    """`n` tables not in `skip`, spread over the authorities, seeded by the year."""
+    keys = [k for k in source.table_keys(year) if k in extract.specs() and k not in skip]
+    rng, out, groups = random.Random(int(year)), [], {}
+    for k in keys:
+        groups.setdefault(k.split("/")[0], []).append(k)
+    for g in groups.values():
+        rng.shuffle(g)
+    while len(out) < n and any(groups.values()):
+        for g in sorted(groups):
+            if groups[g] and len(out) < n:
+                out.append(groups[g].pop())
+    return out
+
+
+def build(year, pages, path, db_path=None, totals=False):
     db = sqlite3.connect(db_path or layout.year_dir(year) / f"armtrace-{year}.sqlite")
     out = [f"<!doctype html><meta charset='utf-8'><title>Extraction review {year}</title>"
            f"<style>{CSS}</style><h1>Extraction review, {year}</h1>",
@@ -132,6 +182,8 @@ def build(year, pages, path, db_path=None):
            "from the printed figures. Group headings blue, subtotals yellow, totals red; "
            "where a figure and its rows disagree, the rows' sum is shown beside it. "
            "Every check that is not a PASS is listed.</p>"]
+    if totals:
+        out += totals_report(db)
     for key, wanted in pages.items():
         name = extract.sql_name(key)
         wanted = wanted or sample_pages(year, key)
@@ -198,10 +250,14 @@ if __name__ == "__main__":
     parser.add_argument("--db", type=Path, help="read this database (a table's own, "
                         "tools/import_queue.py) instead of Out/<year>/'s")
     parser.add_argument("--html", type=Path, help="write the page here")
+    parser.add_argument("--sample", type=int, default=12,
+                        help="tables beside the pilot ones on the full page (default 12)")
     args = parser.parse_args()
     if args.only:
         build(args.year, {k: DEFAULT_PAGES.get(k, []) for k in args.only},
               args.html or layout.work_year(args.year) / "extract-review-only.html",
               args.db)
     else:
-        build(args.year, DEFAULT_PAGES, layout.year_dir(args.year) / "extract-review.html")
+        pages = dict(DEFAULT_PAGES)
+        pages.update({k: [] for k in sample(args.year, args.sample, DEFAULT_PAGES)})
+        build(args.year, pages, layout.year_dir(args.year) / "extract-review.html", totals=True)
