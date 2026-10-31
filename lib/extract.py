@@ -35,6 +35,7 @@ Row kinds: `total` (a `Totale` label), `subtotal` (amounts only, in a table
 with groups), `group`, `data`.
 """
 import csv
+import functools
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -175,6 +176,44 @@ class Spec:
     def years(self):
         return next((c for c in self.columns if c.type == "years"), None)
 
+    @property
+    def printed_view(self):
+        """Whether `lib/views` rebuilds this table as printed. Plain year
+        columns it does (T10: `Anno 2022 / N.`), and one measure under bare
+        years (T2); periods, scale and rank, stacked values, several measures
+        under bare years (T4), transposed years and year-wise
+        text it does not: those tables show their rows only (maintainer,
+        2026-10-31)."""
+        # Several measures under bare year headings (T4: counts, values, shares):
+        # one measure under them (T2, T5, T7, T15) the rebuild draws.
+        under_years = [c for c in self.printed if c.type == "years" and not c.colour
+                       and any(YEAR_TOKEN.search(x) for x in c.labels)]
+        return len(under_years) < 2 and not any(
+            c.span is not None or c.scales or c.rank or c.prints_text or c.under
+            or c.type == "anno" for c in self.printed)
+
+
+# A year relative to the edition in an agreed label: `Y`, `Y-4` (T4, T6, T9).
+YEAR_TOKEN = re.compile(r"\bY(?:-(\d+))?\b")
+
+
+def year_label(label, year):
+    """An agreed label with its years named: `Anno Y-4` -> `Anno 2021`."""
+    return YEAR_TOKEN.sub(lambda m: str(int(year) - int(m.group(1) or 0)), label)
+
+
+def known_status(key, check, printed):
+    """The status the maintainer gave a printed figure that does not add up
+    (`known.tsv`: ROUNDING, the source's rounding; PRINT, an error in the
+    print), or None. Keyed on the printed figure too: a different figure is
+    not the one judged."""
+    return _known().get((key, check, printed))
+
+
+@functools.lru_cache(maxsize=None)
+def _known():
+    return {(r["table"], r["check"], r["printed"]): r["status"] for r in _rows("known.tsv")}
+
 
 def _rows(name):
     with open(DATA / name, encoding="utf-8") as fh:
@@ -295,7 +334,15 @@ def page_words(page, frame=None):
     foreign = [d for d in ((1, 0), (0, 1), (-1, 0), (0, -1))
                if d != (round(frame.right[0]), round(frame.right[1]))]
     words = [w for w in geo.lines_of(page, frame, foreign_dirs=foreign) if not w.foreign]
-    return frame, words
+    # A word printed twice over itself is printed once (MAE N1 p182, a line
+    # 0.1 pt from its copy): two values never share a place.
+    seen, once = set(), []
+    for w in words:
+        u, v = round(w.u0), round(w.v0)
+        if not any((w.text, u + du, v + dv) in seen for du in (-1, 0, 1) for dv in (-1, 0, 1)):
+            seen.add((w.text, u, v))
+            once.append(w)
+    return frame, once
 
 
 def is_note(text):
@@ -328,9 +375,13 @@ def _rotated_cells(page, frame, levels):
     return out
 
 
-def _rules(page, frame):
+def _rules(page, frame, pieces=False):
+    """(walls, levels), and the floor pieces as drawn when `pieces`: a level
+    joins every piece at its height, over gaps (N1 rules each movement right
+    of the operator's column, the level runs across it)."""
     segs = geo.rule_segments(page, frame, min_len=geo.WALL_MIN_LEN)
-    return geo._join_walls(segs["walls"], TOL), geo.join_floors(segs["floors"], TOL)
+    rules = geo._join_walls(segs["walls"], TOL), geo.join_floors(segs["floors"], TOL)
+    return rules + (segs["floors"],) if pieces else rules
 
 
 def _page_columns(cells, walls):
@@ -680,7 +731,7 @@ class Reader:
         if not words:
             self.count("illegible")
             return
-        walls, levels = _rules(sp, frame)
+        walls, levels, self.floor_pieces = _rules(sp, frame, pieces=True)
         self.blocks = _rotated_cells(sp, frame, levels)
         self.levels, self.words = levels, words
         header = geo.grid_header(sp, words, frame, is_label=gra.is_label_row)
@@ -776,7 +827,12 @@ class Reader:
         labels = [fold(" / ".join(x for x in (gra.normalise_text(c.get("over", "")),
                                                gra.normalise_text(c["text"])) if x), self.year)
                   for c in cells]
-        return labels == [fold(x, self.year) for x in self.result.labels]
+        agreed = list(self.result.labels)
+        if getattr(self, "stacked", None):
+            # Printed in one cell, as on the first header (N1 `Licenza Data Aut.`).
+            k = self.stacked[0]
+            agreed[k:k + 2] = [f"{agreed[k]} {agreed[k + 1]}"]
+        return labels == [fold(x, self.year) for x in agreed]
 
     def count(self, kind):
         self.result.pages[kind] = self.result.pages.get(kind, 0) + 1
@@ -911,7 +967,7 @@ class Reader:
         `Totali parziali per tipo valuta`); a value followed by `%` is
         labelled `<label> (%)`."""
         self.count("summary")
-        entries, section = [], ""          # [label, [(value, is_percent)]]
+        entries, section, opening = [], "", ""    # [label, [(value, is_percent)]]
         for band in geo.row_bands(words):
             band = sorted(band, key=lambda w: w.u0)
             if is_note(" ".join(w.text.strip() for w in band)):
@@ -923,7 +979,10 @@ class Reader:
             band = [w for w in band if not re.fullmatch(r"\(\s*pari\s+a", w.text.strip())]
             for i, w in enumerate(band):
                 shape = gra.value_shape(w.text)
-                if shape in (gra.SHAPE_NUMBER, gra.SHAPE_CURRENCY) or (
+                glued = re.fullmatch(r"([\d.,]+)\s*%\)?", w.text.strip())
+                if glued and values:
+                    values.append((glued.group(1), True))   # `3,43 %)` in one word (E p1037)
+                elif shape in (gra.SHAPE_NUMBER, gra.SHAPE_CURRENCY) or (
                         shape == gra.SHAPE_CODE and values == [] and text):
                     pct = i + 1 < len(band) and band[i + 1].text.strip() in ("%", "%)")
                     values.append((w.text, pct))
@@ -935,10 +994,15 @@ class Reader:
             if not values:
                 if entries and not entries[-1][0].endswith(":"):
                     entries[-1][0] = f"{entries[-1][0]} {text}".strip()
-                else:
+                elif text.endswith(":"):
                     section = text
+                else:
+                    # A label's first line, its values on the next (B4 `di cui
+                    # relativi a trasformazioni ... operazioni` / `temporanee ...`).
+                    opening = f"{opening} {text}".strip()
                 continue
-            label = f"{section} {text}".strip() if section else text
+            label = " ".join(x for x in (section, opening, text) if x)
+            opening = ""
             entries.append([label, values])
         for label, values in entries:
             label = gra.normalise_text(re.sub(r"\s*:+$", "", label))
@@ -964,11 +1028,17 @@ class Reader:
         if start is not None:
             self.read_summary(sp, [w for b in bands[start:] for w in b])
             bands = bands[:start]
+        moved = self.centred_carry(bands, edges)
         for lo, hi in zip(edges, edges[1:]):
             box = [b for b in bands if lo <= min(w.v0 for w in b) < hi]
+            rows = [geo.cell_matrix([b], self.page_cells)[0] for b in box]
+            for k, b in enumerate(box):
+                for i, text in moved.get(id(b), {}).items():
+                    rows[k][i] = text
+            keep = [k for k, r in enumerate(rows) if any(r) or id(box[k]) not in moved]
+            box, rows = [box[k] for k in keep], [rows[k] for k in keep]
             if not box:
                 continue
-            rows = [geo.cell_matrix([b], self.page_cells)[0] for b in box]
             # `(*) ...` closing a box (B1's last `di cui` line): the asterisk's
             # note, not more of the line's label.
             notes = [i for i, r in enumerate(rows) if i and not self.has_value(r)
@@ -1000,6 +1070,131 @@ class Reader:
                 for band, row in zip(box, rows):
                     self.place(sp, self.label_outside(row, band, walls), band, first)
             first = False
+
+    def centred_carry(self, bands, edges):
+        """The box the rules crossing a unit's column draw (a `carry` column, or
+        one opening a `riga_<unit>`) holds one value of it, its lines wherever
+        they stand. With one record in it, every line of the box is that
+        record's: N1 prints HYPERTAC's licence over its row, its date under it.
+        With several, the column's lines are joined onto the box's first record:
+        MAE P1 centres an operator's name in its box (`WASS SUBMARINE` /
+        `SYSTEMS SRL` under the box's first record); N1 rules each movement but
+        not the operator's column (`BAYKAR PIAGGIO AEROSPACE` / `SPA` across
+        two). They are one value when closer than records are (LOCKHEED's two
+        lines, 8.8 pt apart, the records 12.8 pt, a record printed between
+        them); lines a record's pitch apart would be two values: left as
+        printed, but for a licence's date. Returns {id(band): {column: text}}."""
+        out = {}
+        openers = {c.of for c in self.spec.units if c.of}
+        stacked = getattr(self, "stacked", None)
+
+        def figures(row):       # a record's line: a licence number alone is none,
+            return any(t and (c.type in ("amount", "number")      # `Senza movimentazioni` is one
+                              or NO_MOVEMENT.search(t)) for t, c in zip(row, self.order))
+
+        tops = sorted(min(w.v0 for w in b) for b in bands
+                      if figures(geo.cell_matrix([b], self.page_cells)[0]))
+        steps = sorted(b - a for a, b in zip(tops, tops[1:]))
+        pitch = steps[len(steps) // 2] if steps else 0
+
+        def row_of(band):
+            row = geo.cell_matrix([band], self.page_cells)[0]
+            for c, text in out.get(id(band), {}).items():
+                row[c] = text
+            return row
+
+        def put(band, c, text):
+            out.setdefault(id(band), {})[c] = text
+
+        for i, col in enumerate(self.order or []):
+            if (col.type != "carry" and col.key not in openers) or i >= len(self.page_cells):
+                continue
+            u0, u1 = self.page_cells[i]["u0"], self.page_cells[i]["u1"]
+            # A rule across the column: pieces at one height covering most of it.
+            cover = {}
+            for v, a, b in self.floor_pieces:
+                if edges[0] < v < edges[-1]:
+                    key = next((k for k in cover if abs(k - v) <= TOL), v)
+                    cover[key] = cover.get(key, 0) + max(0, min(b, u1) - max(a, u0))
+            cuts = [v for v, c in cover.items() if c >= 0.5 * (u1 - u0)]
+            if not cuts:
+                continue                # the column is not ruled: no box to go by
+            cuts = [edges[0]] + sorted(cuts) + [edges[-1]]
+            for lo, hi in zip(cuts, cuts[1:]):
+                box = [b for b in bands if lo <= min(w.v0 for w in b) < hi]
+                rows = [row_of(b) for b in box]
+                # The header printed again over the page's first box (N1 p182).
+                labels = [fold(x, self.year) for x in col.labels if x]
+                head = [k for k, r in enumerate(rows) if fold(r[i], self.year) in labels]
+                box, rows = box[max(head, default=-1) + 1:], rows[max(head, default=-1) + 1:]
+                lines = [k for k, r in enumerate(rows) if i < len(r) and r[i]]
+                valued = [k for k, r in enumerate(rows) if figures(r)]
+                if not lines or len(rows) < 2:
+                    continue
+                if len(valued) == 1:
+                    # A line of the unit's value with nothing the record prints
+                    # already joins the record (N1: the licence over its row,
+                    # its date and its previous licences under it); a line
+                    # printing what the record does is a record of its own (B7's
+                    # programmes under a country).
+                    t = valued[0]
+                    alone = [k for k in lines if k != t and not figures(rows[k])
+                             and all(not x or c == i or not rows[t][c] or self.order[c].type == "text"
+                                     for c, x in enumerate(rows[k]))]
+                    if not alone:
+                        continue
+                    joined = {}
+                    for k in sorted(alone + [t]):
+                        for c, x in enumerate(rows[k]):
+                            if x:
+                                joined.setdefault(c, []).append(x)
+                    if stacked and len(joined.get(stacked[0], [])) > 1:
+                        # The licence over its date in one cell: the date's own column.
+                        joined.setdefault(stacked[1], []).extend(joined[stacked[0]][1:])
+                        joined[stacked[0]] = joined[stacked[0]][:1]
+                    for c, texts in joined.items():
+                        put(box[t], c, " ".join(texts))
+                    for k in alone:
+                        for c, x in enumerate(rows[k]):
+                            if x:
+                                put(box[k], c, "")
+                    continue
+                at = [min(w.v0 for w in box[k]) for k in lines]
+                # A licence's date is under it however far (PIETRO ROSA's, a row between).
+                apart = not (stacked and i == stacked[0]) and any(
+                    b - a >= 0.85 * pitch for a, b in zip(at, at[1:]))
+                if len(valued) >= 2 and col.type != "carry":
+                    # A list of the unit's own over several lines, closer than its
+                    # rows (N1 59651's previous licences): one value, its first line's.
+                    for c, other in enumerate(self.order):
+                        if c == i or other.type != "text":
+                            continue
+                        mine = [k for k, r in enumerate(rows) if r[c]]
+                        runs = []
+                        for k in mine:
+                            if runs and min(w.v0 for w in box[k]) - min(
+                                    w.v0 for w in box[runs[-1][-1]]) < 0.85 * pitch:
+                                runs[-1].append(k)
+                            else:
+                                runs.append([k])
+                        # A list has a line of its own: printing nothing else
+                        # (`35115-41359`); each of E's records prints its `EUR`.
+                        alone = {k for k in mine if not any(x for j, x in enumerate(rows[k])
+                                                            if j != c)}
+                        for run in (r for r in runs if len(r) > 1 and alone & set(r)):
+                            put(box[run[0]], c, " ".join(rows[k][c] for k in run))
+                            for k in run[1:]:
+                                put(box[k], c, "")
+                if len(valued) < 2 or lines == [0] or apart:
+                    continue
+                texts = [rows[k][i] for k in lines]
+                for k in lines:
+                    put(box[k], i, "")
+                if stacked and i == stacked[0]:
+                    put(box[0], stacked[1], " ".join(texts[1:]))
+                    texts = texts[:1]
+                put(box[0], i, " ".join(texts))
+        return out
 
     def label_outside(self, row, band, walls):
         """A row label printed left of its line's walls, outside the box its
@@ -1078,7 +1273,8 @@ class Reader:
         held = self.__dict__.pop("held_values", None)
         if filled and filled <= set(stack):
             last = self.last()
-            if (last is not None and last["kind"] == "data" and held is None
+            # A total stacks its measure too (T4's TOTALE: `100%` under each value).
+            if (last is not None and last["kind"] in ("data", "total") and held is None
                     and all(last["cells"][i] for i in filled)
                     and not any(last["cells"][j] for i in filled for j in stack[i])):
                 for i in filled:
@@ -1177,6 +1373,11 @@ class Reader:
         blockless = all(not t for t, c in zip(row, self.order) if c.type == "block")
         is_total = (bool(TOTAL_LEAD.match(lead)) or (lead in targets and blockless)) \
             and self.has_value(row)
+        if (not self.has_value(row) and self.result.rows
+                and any(rx.search(lead) for rx, _expr in self.spec.totals)):
+            # A summary's label on a line of its own (`di cui:` under N2's
+            # total): the table's line, not more of the row above.
+            return self.emit(sp, "line", row)
         if not is_total and not self.has_value(row):
             # A group heading is one run of text starting in the first column
             # (A1 `A.C.S.A. STEEL FORGINGS S.P.A.`); one in a later column is
@@ -1197,10 +1398,16 @@ class Reader:
                 heading = " ".join(w.text for w in band)
                 above = self.result.rows[-1] if self.result.rows else None
                 if above is not None and above["kind"] == "group" and not first:
-                    # The heading's second line, no row between (MAE L `...
-                    # IMPIANTI` / `SPECIALI`): one heading.
-                    self.group = above["group"] = gra.normalise_text(f"{above['group']} {heading}")
-                    return
+                    if above["pdf_page"] != sp.pdf_page:
+                        if gra.normalise_text(heading) == gra.normalise_text(above["group"]):
+                            # Closing a page with no row under it, printed again
+                            # atop the next (MAE A1 p106-107 `CALZONI S.r.L.`).
+                            return
+                    else:
+                        # The heading's second line, no row between (MAE L `...
+                        # IMPIANTI` / `SPECIALI`): one heading.
+                        self.group = above["group"] = gra.normalise_text(f"{above['group']} {heading}")
+                        return
                 self.group = heading
                 self.emit(sp, "group", [], group=self.group)
                 return
@@ -1272,12 +1479,26 @@ class Reader:
         })
 
 
+    def first_of_page(self, sp):
+        """No data row read on this page yet."""
+        return not any(r["kind"] == "data" and r["pdf_page"] == sp.pdf_page
+                       and r["source_file"] == sp.doc.name.split("/")[-1]
+                       for r in self.result.rows[-60:])
+
     def carry(self, sp, kind, row):
         """A `carry` column's text, printed on a group's first row only (MEF II
         `Ditta`), filled into the rows under it. The group's subtotal names
         it (`<name> Totale`): a different name is an issue, never overwritten.
         Returns the row and the indices filled in, not printed."""
         carried = set()
+        if kind == "data":
+            # A new licence carries no movement of the one above (N1 59652's
+            # `Senza movimentazioni` under 59651's IM).
+            openers = {c.of for c in self.spec.units if c.of}
+            j = next((j for j, col in enumerate(self.order or []) if j < len(row) and row[j]
+                      and col.key in openers and col.type != "carry"), None)
+            for k in range(j + 1, len(self.order)) if j is not None else ():
+                self.carried.pop(k, None)
         for i, col in enumerate(self.order or []):
             if col.type != "carry" or i >= len(row):
                 continue
@@ -1285,7 +1506,15 @@ class Reader:
                 head = self.__dict__.get("carry_prefix", {}).pop(i, "")
                 if head:                # a name's first line, printed above (MAE P1)
                     row[i] = f"{head} {row[i]}".strip()
-                if row[i]:
+                if row[i] and row[i] == self.carried.get(i) and self.first_of_page(sp):
+                    carried.add(i)      # printed again atop a page (O1 p188): no new unit
+                elif row[i]:
+                    if row[i] != self.carried.get(i):
+                        # A new operator carries no movement of the one above
+                        # (MAE P1 GT5: IVECO's `nessuna movimentazione` after
+                        # FIMAC IM); one printed again atop a page does (O1 p188).
+                        for j in range(i + 1, len(self.order)):
+                            self.carried.pop(j, None)
                     self.carried[i] = row[i]
                 elif i in self.carried:
                     row[i] = self.carried[i]
@@ -1882,7 +2111,11 @@ def set_units(result, spec):
         outer = r["group"] != group
         group = r["group"]
         for c in cols:
-            if outer or c.of in printed or c.key not in opened:
+            # A new value of a carried column left of the opener opens it too
+            # (P2: GT2's `nessuna movimentazione` prints a typology, no movement).
+            at = next((i for i, col in enumerate(r["order"]) if col.key == c.of), 0)
+            left = any(col.type == "carry" and col.key in printed for col in r["order"][:at])
+            if outer or left or c.of in printed or c.key not in opened:
                 opened[c.key] = r["row_ord"]
                 outer = True
             r.setdefault("units", {})[c.key] = opened[c.key]
@@ -2164,4 +2397,7 @@ def checks(result, spec):
     The table rebuilt from its facts, compared with its printed figures
     (`lib/views`)."""
     from lib import views
-    return views.checks(*views.split(result), spec)
+    out = views.checks(*views.split(result), spec)
+    # A figure the maintainer judged (`known.tsv`) keeps that status, not FAIL.
+    return [(name, printed, c, (known_status(result.key, name, printed) or status)
+             if status == "FAIL" else status) for name, printed, c, status in out]

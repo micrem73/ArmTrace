@@ -543,6 +543,12 @@ MAE/O2	valore_in_euro	amount	Valore in €	sum
 MAE/O2	valore_fini_doganali_in_euro	amount	Valore fini doganali in €	sum
 MAE/O2	spedizioni_nr	number	Spedizioni nr.	sum
 MAE/O2	riga_paese	unit		paese
+MAE/N2	paese	carry	Paese	
+MAE/N2	movimentazioni	text	Movimentazioni	
+MAE/N2	valore_in_euro	amount	Valore in €	sum
+MAE/N2	valore_fini_doganali_in_euro	amount	Valore fini doganali in €	sum
+MAE/N2	spedizioni_nr	number	Spedizioni nr.	sum
+MAE/N2	riga_paese	unit		paese
 MAE/P1	tipologia	carry	Tipologia	
 MAE/P1	operatore	carry	Operatore	
 MAE/P1	movimentazioni	carry	Movimentazioni	
@@ -915,12 +921,16 @@ MEF/PP		none
 # Banks named in the MEF tables (maintainer, 2026-10-25: id by name, the CAB its branch).
 MEF/AA	id_banca	bank		intermediario_finanziario
 MEF/AA	cab	cab		intermediario_finanziario
+MEF/AA	agenzia_cab	cab		agenzia_sportello
 MEF/BB	id_banca	bank		intermediario_finanziario
 MEF/BB	cab	cab		intermediario_finanziario
+MEF/BB	agenzia_cab	cab		agenzia_sportello
 MEF/CC	id_banca	bank		intermediario_finanziario
 MEF/CC	cab	cab		intermediario_finanziario
+MEF/CC	agenzia_cab	cab		agenzia_sportello
 MEF/DD	id_banca	bank		intermediario_finanziario
 MEF/DD	cab	cab		intermediario_finanziario
+MEF/DD	agenzia_cab	cab		agenzia_sportello
 MEF/FG	id_banca	bank		intermediario_finanziario
 MEF/FG	cab	cab		intermediario_finanziario
 MEF/REL/FG	id_banca	bank		intermediario_finanziario

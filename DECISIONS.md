@@ -849,3 +849,81 @@ table's key, so a later edition printing the same layout reads the same:
   under the last rows of a page with no grid (L p168), is the summary; an operator heading
   on two lines is one (L); a legend line, or text across the walls of value columns (T15's
   `Totali per anno`), is a note.
+
+## 2026-10-30 SQL extraction: boxes, reprints, white rules; the 2025 company clusters
+
+Reader rules, each fixed test-first after the year's first full merge showed names doubled
+and MAE N1 read as one page of five:
+- A heading's second line is on its first line's page: a heading closing a page with no row
+  under it and printed again atop the next is one heading (A1 `CALZONI S.r.L.`, p106-107;
+  it doubled hundreds of names in A1, A4, C1, E, F1, L).
+- The box the rules crossing a unit's column draw (a `carry` column, or one opening a
+  `riga_<unit>`) holds one value of it. With one record in the box, a line printing only
+  the unit's value, and nothing the record prints already, is that record's (N1: a licence
+  over its row, its date and previous licences under it). With several, the column's lines,
+  closer together than records are, are joined onto the box's first record (P1 centres an
+  operator's name in its box; N1 rules each movement but not the operator's column). Only
+  rule pieces covering the column count: a level joins every piece at its height.
+- A newly printed name or licence carries nothing of the one above: P1's and P2's
+  `nessuna movimentazione` rows no longer take the previous operator's `IM`/`EX`. A name
+  printed again atop a page (O1 p188) is the same unit.
+- A header printed again as on the first page (N1's `Licenza` over `Data Aut.` in one cell)
+  is the header.
+- A rule drawn in white only is no rule (N1 p183 paints thin white boxes across the
+  operator's column; `geometry._white`). A word printed twice over itself is read once
+  (N1 p182).
+
+The 2025 company clusters, by the maintainer: Difesa Annesso 3A's short names and Dogane's
+names cut short or spelled otherwise go to the full company (`company-names.tsv`), and
+`CENTRO PER GLI STUDI DI TECNICA NAVALE` is a new company (361). Two short names in 3A
+could each be two companies; the evidence, beyond 2025's rows (which print none):
+- `RHEINMETALL` is Rheinmetall Italia (128), not Leonardo Rheinmetall Military Vehicles
+  (284): the 2024 edition's 3A prints `RHEINMETALL` on authorisations from 2021 on; LRMV was
+  announced in October 2024 and cleared by the Bundeskartellamt on 20 January 2025, after
+  2025's first authorisation (14/01/2025). RWM ITALIA is printed under its own name.
+- `THALES` is Thales Italia (192), not Thales Alenia Space Italia (191): the 2024 edition's
+  3A names it in full (`THALES ITALIA`, n. 117); Thales Alenia Space is in no 3A read. An
+  inference: 2025 shortens every name.
+Ids 359 (`Totali parziali per tipo valuta:`) and 360 (`VEHICLES S.P.A.`), from earlier
+misreadings and named by no row, are removed.
+- `FINCANTIERI CANTIERI NAVALI ITALIANI S.p.A.` and `FINCANTIERI S.P.A.`, printed as two
+  groups in MEF II, stay one company (171, maintainer 2026-10-22): the first is the former
+  name ("Fincantieri – Cantieri Navali Italiani", the operating company from 1983), printed
+  on the older licence (26755) alone. `companies.py`'s WARNING on it is expected.
+
+Check round (importers on every table), code fixes, each test-first:
+- A line of no value whose label the table's own rule names (`di cui:` under N2, O2, P2's
+  total) is a summary line, never more of the total's cell.
+- Summaries: `3,43 %)` in one word is a percentage; a line of no value ending in `:` heads
+  the lines under it (`Totali parziali per tipo valuta:` over `AED`...), one without a `:`
+  is a label's first line and joins the next only (B4 `di cui relativi a trasformazioni ...`).
+- A digit tail over a column wall goes to the next cell only when that cell prints nothing
+  else (F1 `P/N 100403A2` beside Tipo `01`; H1's CH47, ATR 72, TYPE 26 back in the material).
+- Within a unit's box, a list printed over lines closer than the rows, one line of it alone
+  (N1 59651's previous licences), is one value; each of E's records prints its own `EUR`.
+- A new value of a carried column left of a unit's opener opens the unit (P2 GT2).
+- Rebuild (`views.render`): a carried value prints where it, or one left of it, changes.
+
+Left for the maintainer: the multi-year rebuilds (T1, T3, T4, T6, T9, T14.1, T14.2: stored
+facts right, `column_def` labels and the printed rebuild wrong); a value printed again atop
+a page (N1, O1) is not rebuilt, the database not telling printed from carried.
+
+## 2026-10-31 The open points of the 2025 import, decided by the maintainer
+
+Chosen on the review page (one choice per point, from the source pages and the figures):
+- **Rounding, not an error**: T12, T13 (totals one unit off their rows), B1, B7 (3 cents),
+  MEF REL/SALDI (10 cents). Kept as printed; the check's status is ROUNDING
+  (`lib/data/known.tsv`, keyed on the printed figure).
+- **Error in the print**: T16 (LGP total 54,01 over its rows, so the grand total disagrees
+  with the column totals). Kept as printed; status PRINT (`known.tsv`).
+- **Amounts counted but not printed** stay FAIL, kept as printed: LEAT's doubled customs
+  value (C1, E: a line printed with empty boxes on 01/07/2025), E's five operator subtotals
+  over their printed lines (CALZONI, BERETTA, GE AVIO, LEONARDO, O.M.A.), E's partial total
+  with no currency (1.552.753,27, no printed amount behind it). Nothing is derived.
+- **MEF bank tables (AA, BB, CC, DD)**: `cab` stays the intermediary's branch; a new
+  `agenzia_cab` holds the CAB printed in Agenzia/Sportello (p273: 01600 and 01612).
+- **Multi-year layouts** (T1, T3, T4, T6, T9, T14.1, T14.2): no as-printed view
+  (`Spec.printed_view`, `view_def.printed_view`); the explorer shows their rows only, and
+  `column_def` gives one line per SQL column with its agreed label, years named.
+- **Accepted as they are**: a carried value printed again atop a page (N1, O1) is not
+  rebuilt; O1's four `di cui` labels split between two columns.

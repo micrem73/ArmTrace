@@ -675,3 +675,17 @@ def test_digits_glued_to_a_word_across_a_column_wall_are_cut_off():
     cols = [{"u0": -380.0, "u1": -185.0}, {"u0": -185.0, "u1": -160.0}]
     word = geo.Word("(P/N01", -197.0, -173.0, 190.0, 196.0, 7.0, False, "f")
     assert geo.cell_matrix([[word]], cols) == [["(P/N", "01"]]
+
+
+def test_digits_of_a_word_over_a_wall_stay_when_the_cell_beyond_prints_its_own():
+    """MAE F1 p1039: `100403A2` overruns the Materiale wall, but the Tipo cell
+    beyond prints its own `01`: the `2` is the word's, not Tipo's (`2 01`)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from lib import geometry as geo
+    cols = [{"u0": -402.9, "u1": -201.9}, {"u0": -201.9, "u1": -166.3}]
+    text = "ANTENNA SATELLITARE AVIONICA IN BANDA KU/KA P/N 100403A2"
+    word = geo.Word(text, -399.8, -193.4, 457.5, 459.0, 7.0, False, "f")
+    tipo = geo.Word("01", -183.6, -177.1, 457.5, 459.0, 7.0, False, "f")
+    assert geo.cell_matrix([[word, tipo]], cols) == [[text, "01"]]

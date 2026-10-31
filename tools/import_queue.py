@@ -94,14 +94,17 @@ def render(year, key, dpi=110):
         name = extract.sql_name(key)
         pages |= review.failing_pages(db, name, key)
         has_rows = db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone()
-        view = views.render(*views.from_db(db, key, year), extract.specs()[key]) \
-            if has_rows else []
+        spec = extract.specs()[key]
+        # A multi-year layout has no as-printed view: its rows are judged as stored.
+        view = views.render(*views.from_db(db, key, year), spec) \
+            if has_rows and spec.printed_view else []
         kinds = {}
         for row in view:
             kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
         out.update({
             "db": str(db_path.relative_to(ROOT)), "sql_table": name if has_rows else None,
             "rows": kinds,
+            "printed_view": spec.printed_view,
             "columns": [dict(zip(("col", "type", "printed_label"), r)) for r in db.execute(
                 "SELECT col, type, label_it FROM column_def WHERE table_key=? "
                 "ORDER BY ordinal", (key,))],

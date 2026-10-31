@@ -1,0 +1,19 @@
+# Printed figures that do not add up, judged by the maintainer: kept as printed, the
+# check given this status instead of FAIL. ROUNDING: the source rounds (a unit, a few
+# cents); PRINT: an error in the print. Keyed on the printed figure: a re-read that
+# gives another figure fails again. (DECISIONS.md 2026-10-31)
+#
+# table	check	printed	status	note
+table	check	printed	status	note
+MAE/T12	total p48 numero_parti (2022)	368.433.463	ROUNDING	one unit off the rows: rounding at the source
+MAE/T12	total p48 numero_parti (2025)	831.825.954	ROUNDING	one unit off the rows: rounding at the source
+MAE/T13	total p51 numero 2022 (Categoria (Military List))	368.433.463	ROUNDING	one unit off the rows: rounding at the source
+MAE/T13	total p51 numero 2023 (Categoria (Military List))	377.098.413	ROUNDING	one unit off the rows: rounding at the source
+MAE/T13	total p51 numero 2025 (Categoria (Military List))	831.825.954	ROUNDING	one unit off the rows: rounding at the source
+MAE/T13	total p51 numero 2022 (Tipologia)	368.433.463	ROUNDING	one unit off the rows: rounding at the source
+MAE/T13	total p51 numero 2025 (Tipologia)	831.825.954	ROUNDING	one unit off the rows: rounding at the source
+MAE/T16	total p58 lgp	955.027.110,40	PRINT	54,01 over its rows
+MAE/T16	total p58 totale row 27	1.443.164.007,18	PRINT	matches the rows, not LGP+LGT+AGT (LGP total 54,01 over)
+MAE/B1	total p678 valore_euro	7.721.114.868,99	ROUNDING	3 cents below the rows: rounding of converted amounts
+MAE/B7	total p714 valore_euro	7.455.975.131,68	ROUNDING	3 cents below the rows: rounding of converted amounts
+MEF/REL/SALDI	printed 'Totali (Imp + Esp.) (2)'	570.708.294,23	ROUNDING	10 cents below its two totals: rounding

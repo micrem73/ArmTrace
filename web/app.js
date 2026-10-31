@@ -389,7 +389,8 @@ function viewTabella(year, key, stampa) {
   if (flags >= 0 && result.values.every(r => r[flags] == null)) hide.push("flags");
   const file = result.values.length ? result.values[0][result.columns.indexOf("source_file")] : null;
   const [view] = objects("SELECT definition FROM view_def WHERE year = ? AND table_key = ?", [year, key]);
-  const printable = !!view;
+  // Multi-year layouts have no as-printed view (printed_view false): rows only.
+  const printable = !!view && JSON.parse(view.definition).printed_view !== false;
   // Row ids linking items to their amount and authorisation: the import's, not printed.
   const link = view ? JSON.parse(view.definition).link : null;
   if (link) hide.push(...[link.col, link.unit_col].filter(Boolean));

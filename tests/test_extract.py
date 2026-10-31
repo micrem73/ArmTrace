@@ -305,6 +305,9 @@ def rebuilt_sequence(result, key):
     ("DOG/A1C2/M1", VOL2, 858, 867, 1896),     # rows, then a total in a value column
     ("MEF/II", VOL2, 393, 395, 1431),          # Ditta on a company's first line, `<Ditta> Totale`
     ("MAE/A1", VOL1, 184, 186, 180),           # operator headings, unlabelled subtotals
+    ("MAE/O1", VOL2, 187, 188, 1225),          # a movement printed again under its operator
+    ("MAE/P1", VOL2, 190, 191, 1228),          # typology, operator, movement: three carried
+    ("MAE/N1", VOL2, 181, 182, 1219),          # a movement printed again for a new licence
 ])
 def test_the_printed_table_is_rebuilt_from_its_facts(year, sources, key, volume, first,
                                                      last, printed):
@@ -587,8 +590,11 @@ def test_two_breakdowns_of_one_total_each_checked_on_their_own(year, sources):
     t13 = read(VOL1, 51, 51, 47, "MAE/T13")
     blocks = Counter(x["cells"][0] for x in t13.rows if x["kind"] == "data")
     assert blocks == {"Categoria (Military List)": 22, "Tipologia": 4}
-    failed = [c[0] for c in extract.checks(t13, extract.specs()["MAE/T13"]) if c[3] == "FAIL"]
-    assert len(failed) == 5 and all(" numero " in c for c in failed)
+    # One unit off in five Numero totals: rounding at the source (known.tsv).
+    failed = [c[0] for c in extract.checks(t13, extract.specs()["MAE/T13"]) if c[3] == "ROUNDING"
+              and " numero " in c[0]]
+    assert len(failed) == 5
+    assert not [c for c in extract.checks(t13, extract.specs()["MAE/T13"]) if c[3] == "FAIL"]
     t23 = read(VOL1, 66, 66, 62, "MAE/T23")
     assert Counter(statuses(t23, "MAE/T23")) == {"PASS": 13, "ROUNDING": 3}
 
@@ -757,9 +763,10 @@ def test_a_total_adds_up_its_own_rows_by_measure_or_by_block(year, sources):
     got = Counter(c[3] for c in extract.checks(r, extract.specs()["MAE/T7"]))
     assert not got["FAIL"] and got["PASS"], got
     # T12's `Numero parti` totals print one unit off their rows in 2022 and
-    # 2025 (as T13's): a FAIL of the print, reported, never smoothed.
+    # 2025 (as T13's): rounding at the source, kept as printed (known.tsv).
     r = extract.read_table(year, "MAE/T12", pages=source.table_pages(year, "MAE/T12"))
-    fails = [(c[0], c[1]) for c in extract.checks(r, extract.specs()["MAE/T12"]) if c[3] == "FAIL"]
+    fails = [(c[0], c[1]) for c in extract.checks(r, extract.specs()["MAE/T12"])
+             if c[3] == "ROUNDING" and "numero" in c[0]]
     assert fails == [("total p48 numero_parti (2022)", "368.433.463"),
                      ("total p48 numero_parti (2025)", "831.825.954")]
 
@@ -896,8 +903,9 @@ def test_a_row_total_over_several_columns_is_checked(year, sources):
     checks = extract.checks(r, extract.specs()["MAE/T16"])
     assert Counter(c[3] for c in checks)["PASS"] > 20
     # The print's own gap: the LGP rows add up to 955.027.056,39, the printed
-    # LGP total (as T1's) is 54,01 more, so the TOTALE row is too. Reported.
-    assert [(c[0], c[1]) for c in checks if c[3] == "FAIL"] == [
+    # LGP total (as T1's) is 54,01 more, so the TOTALE row is too: an error in
+    # the print (known.tsv), kept as printed.
+    assert [(c[0], c[1]) for c in checks if c[3] == "PRINT"] == [
         ("total p58 lgp", "955.027.110,40"), ("total p58 totale row 27", "1.443.164.007,18")]
 
 
@@ -981,8 +989,8 @@ def test_unlabelled_columns_left_of_the_grid_are_read(year, sources):
     # `Totali (Imp + Esp.)` under the grid is the agreed summary, two figures;
     # the second is printed 570.708.294,23, its rows add up to ,33: the print's.
     got = extract.checks(r, extract.specs()[key])
-    assert Counter(c[3] for c in got) == {"PASS": 5, "FAIL": 1}
-    assert [c[1] for c in got if c[3] == "FAIL"] == ["570.708.294,23"]
+    assert Counter(c[3] for c in got) == {"PASS": 5, "ROUNDING": 1}
+    assert [c[1] for c in got if c[3] == "ROUNDING"] == ["570.708.294,23"]
 
 
 @pytest.mark.parametrize("year", ["2025"])
@@ -1134,6 +1142,165 @@ def test_a_heading_on_two_lines_is_one_group(year, sources):
 
 
 @pytest.mark.parametrize("year", ["2025"])
+def test_a_name_centred_in_its_box_is_the_whole_box(year, sources):
+    """MAE P1 p191: an operator's name centred in its ruled box, over its rows
+    (`WASS SUBMARINE` / `SYSTEMS SRL` under the box's first row, `IVECO DEFENCE`
+    / `VEHICLES S.P.A.` across two): one name, from the box's first row on. A
+    new operator carries no movement of the one above (IVECO's `nessuna
+    movimentazione` in GT5 printed none)."""
+    from lib import source
+    pages = [p for p in source.table_pages(year, "MAE/P1") if p.pdf_page == 191]
+    r = extract.read_table(year, "MAE/P1", pages=pages)
+    data = [x for x in r.rows if x["kind"] == "data"]
+    got = [(extract._cell(x, "tipologia"), extract._cell(x, "operatore"),
+            extract._cell(x, "movimentazioni"), extract._cell(x, "paese")) for x in data]
+    assert ("GT5", "WASS SUBMARINE SYSTEMS SRL", "EX", "DANIMARCA") in got
+    iveco = [g for g in got if g[0] == "GT6" and ("IVECO" in g[1] or "VEHICLES" in g[1])]
+    assert {g[1] for g in iveco} == {"IVECO DEFENCE VEHICLES S.P.A."} and len(iveco) == 4
+    assert ("GT5", "IVECO DEFENCE VEHICLES S.P.A.", "", "") in got
+    assert sum(g[1] == "MICROTECNICA S.R.L." for g in got) == 2
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_stacked_header_printed_again_is_the_header(year, sources):
+    """MAE N1 p182-185 print p181's header again, `Licenza` over `Data Aut.` in
+    one cell: header pages, not summary pages. AIRBUS's licence is AIRBUS's (its
+    name under it, in the box), BAYKAR's name (`... AEROSPACE` / `SPA`, the
+    movements ruled apart, not the operator) is whole."""
+    from lib import source
+    r = extract.read_table(year, "MAE/N1", pages=source.table_pages(year, "MAE/N1"))
+    data = [x for x in r.rows if x["kind"] == "data"]
+    assert {x["pdf_page"] for x in data} == {181, 182, 183, 184, 185}
+    ops = {extract._cell(x, "licenza"): extract._cell(x, "operatore") for x in data
+           if extract._cell(x, "licenza")}
+    assert ops["58034"] == "AIRBUS ITALIA S.p.A"
+    assert ops["64568"] == "BAYKAR PIAGGIO AEROSPACE SPA"
+    assert ops["58944"] == "ELETTRONICA S.p.A."
+    # A licence printed over its one row, its date and previous licences under
+    # it, is that row's (HYPERTAC 58364, ELETTRONICA 59652); a date under a
+    # licence's second row is still its date (PIETRO ROSA 59123).
+    lic = {extract._cell(x, "licenza"): x for x in data if extract._cell(x, "licenza")}
+    assert extract._cell(lic["58364"], "data_aut") == "03/05/2024"
+    assert extract._cell(lic["58364"], "paese") == "REGNO UNITO"
+    assert extract._cell(lic["59652"], "licenze_precedenti") == "37419-47366 53808"
+    assert extract._cell(lic["59123"], "data_aut") == "08/07/2024"
+    # A list printed over several lines at the top of a licence's box, closer
+    # than its rows (59651's three previous licences): one value, its first row's.
+    assert extract._cell(lic["59651"], "licenze_precedenti") == \
+        "22967-29152 35115-41359 47582-53804"
+    assert not [x for x in data if not extract._cell(x, "licenza")
+                and extract._cell(x, "data_aut")]
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_label_closed_by_its_colon_heads_no_line_below(year, sources):
+    """MAE B4 p691: `di cui relativi a trasformazioni in definitive di operazioni`
+    / `temporanee relative a Programmi Intergovernativi :` is one label, closed
+    by its `:`; `Totale ai Fini Doganali :` under it is a label of its own."""
+    from lib import source
+    r = extract.read_table(year, "MAE/B4", pages=source.table_pages(year, "MAE/B4"))
+    got = {label: raw for _pg, _pp, label, raw in r.totals}
+    assert got["Totale ai Fini Doganali"] == "3.068.577.880,48"
+    assert not any(label.startswith("di cui relativi a trasformazioni") and "Doganali" in label
+                   for label in got)
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_percentage_in_one_word_closes_its_label(year, sources):
+    """MAE E p1037 prints `(pari a` and `3,43 %)` as two words: the second is a
+    percentage, not more of the label, which ends on its `:`; so the next line,
+    `Totali parziali per tipo valuta:`, heads the currency lines under it."""
+    from lib import source
+    pages = [p for p in source.table_pages(year, "MAE/E") if p.pdf_page in (1036, 1037)]
+    r = extract.read_table(year, "MAE/E", pages=pages)
+    got = {label: raw for _pg, _pp, label, raw in r.totals}
+    cui = "di cui relativi ai Programmi Cooperazione/ Missioni Internazionali"
+    # Printed twice: under the EURO total, then under Fini Doganali.
+    assert [raw for _pg, _pp, label, raw in r.totals if label == f"{cui} (%)"] == ["3,43", "5,42"]
+    assert got["Totali parziali per tipo valuta: AED"] == "25.474.169,68"
+    assert got["Totali parziali per tipo valuta"] == "1.552.753,27"
+
+
+@pytest.mark.parametrize("year", ["2025"])
+@pytest.mark.parametrize("key", ["MAE/N2", "MAE/O2", "MAE/P2"])
+def test_a_summary_caption_under_a_total_is_not_more_of_it(year, sources, key):
+    """`di cui:`, printed under `Totale complessivo` (N2 p186, O2 p189, P2 p193),
+    opens the summary lines the table's own rule names (`^di cui`): it is not
+    the total's cell going on (`€ 1.057.025.311,94 di cui:`, read as no number)."""
+    from lib import source
+    r = extract.read_table(year, key, pages=source.table_pages(year, key))
+    total = [x for x in r.rows if x["kind"] == "total"]
+    assert total and not any("cui" in t for x in total for t in x["cells"])
+    """MAE N1 p182: FIMAC's `IM (vuoto) 80.510,00 ... 32` is in the text layer
+    twice, 0.1 pt apart: one line, 32 shipments, not `3232`."""
+    from lib import source
+    sp = [p for p in source.table_pages(year, "MAE/N1") if p.pdf_page == 182][0]
+    r = extract.read_table(year, "MAE/N1", pages=[sp])
+    row = [x for x in r.rows if x["kind"] == "data" and "vuoto" in extract._cell(x, "paese")
+           and extract._cell(x, "operatore") == "FIMAC S.p.A."]
+    assert [(extract._cell(x, "movimentazioni"), extract._cell(x, "valore_in_euro"),
+             extract._cell(x, "spedizioni_nr")) for x in row] == [("IM", "80.510,00", "32")]
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_white_rule_is_no_rule(year, sources):
+    """MAE N1 p183 paints thin white boxes across the operator's column (under
+    `LEONARDO S.p.A.`, under `INC.`): nothing shows, so nothing divides. The
+    operator's box is the black rule's, LOCKHEED's from its first licence."""
+    from lib import geometry as geo, source
+    sp = [p for p in source.table_pages(year, "MAE/N1") if p.pdf_page == 183][0]
+    floors = geo.rule_segments(sp, min_len=geo.WALL_MIN_LEN)["floors"]
+    frame = geo.Frame.for_page(sp)
+    across = {round(v) for v, a, b in floors if a < -700 < b} if frame else set()
+    assert 129 not in across and 449 not in across and 411 in across
+    r = extract.read_table(year, "MAE/N1", pages=[sp])
+    lic = {extract._cell(x, "licenza"): extract._cell(x, "operatore")
+           for x in r.rows if x["kind"] == "data" and extract._cell(x, "licenza")}
+    assert lic["60130"] == "LOCKHEED MARTIN GLOBAL INC."
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_new_value_left_of_a_unit_opens_it(year, sources):
+    """MAE P2 p192: GT2's `nessuna movimentazione` row prints no movement, but
+    a new typology: it opens its own `riga_movimentazione`, not GT1's IM."""
+    from lib import source
+    pages = [p for p in source.table_pages(year, "MAE/P2") if p.pdf_page == 192]
+    r = extract.read_table(year, "MAE/P2", pages=pages)
+    extract.set_units(r, extract.specs()["MAE/P2"])
+    data = [x for x in r.rows if x["kind"] == "data"]
+    gt2 = [x for x in data if extract._cell(x, "tipologia") == "GT2"]
+    assert gt2 and all(x["units"]["riga_movimentazione"] >= gt2[0]["row_ord"] for x in gt2)
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_name_printed_again_atop_a_page_opens_no_unit(year, sources):
+    """MAE O1 p188 prints LEONARDO again, its box going on from p187: one
+    operator, one `riga_operatore`, its movement still EX."""
+    from lib import source
+    pages = [p for p in source.table_pages(year, "MAE/O1") if p.pdf_page in (187, 188)]
+    r = extract.read_table(year, "MAE/O1", pages=pages)
+    extract.set_units(r, extract.specs()["MAE/O1"])
+    leo = [x for x in r.rows if x["kind"] == "data"
+           and extract._cell(x, "operatore") == "LEONARDO S.p.A."]
+    assert {x["pdf_page"] for x in leo} == {187, 188}
+    assert len({x["units"]["riga_operatore"] for x in leo}) == 1
+    assert {extract._cell(x, "movimentazioni") for x in leo} == {"EX"}
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_heading_reprinted_on_the_next_page_is_one_group(year, sources):
+    """MAE A1 p106 closes on `CALZONI S.r.L.`, printed again atop p107: one
+    operator, not `CALZONI S.r.L. CALZONI S.r.L.` (a heading's second line is
+    on its first line's page)."""
+    from lib import source
+    pages = [p for p in source.table_pages(year, "MAE/A1") if p.pdf_page in (106, 107, 108)]
+    r = extract.read_table(year, "MAE/A1", pages=pages)
+    groups = {x["group"] for x in r.rows if x["kind"] == "data"}
+    assert "CALZONI S.r.L." in groups
+    assert not any(g.count("CALZONI") > 1 for g in groups)
+
+
+@pytest.mark.parametrize("year", ["2025"])
 def test_year_columns_between_a_stub_and_a_margin_measure(year, sources):
     """MAE T5 p32: the area left of the years (no wall, no header cell), the
     measure in the right margin over each pair of rows (`In Mio EUR`, `N.
@@ -1271,3 +1438,65 @@ def test_expired_licences_are_read_from_the_cell_colour(year, sources):
     assert sum(s for (t, _a), (_v, s) in got.items() if t == "Generale AGT6 - Italia") == 55
     checks = Counter(c[3] for c in extract.checks(r, extract.specs()["MAE/T15"]))
     assert checks["PASS"] and not checks["FAIL"], checks
+
+
+def test_layouts_the_rebuild_does_not_draw_are_marked():
+    """Multi-year layouts (periods, scale and rank, stacked values, years as
+    column heads, transposed years, year-wise text) have no as-printed view;
+    plain year columns keep it (maintainer, 2026-10-31)."""
+    specs = extract.specs()
+    hidden = {"MAE/T1", "MAE/T3", "MAE/T4", "MAE/T6", "MAE/T9", "MAE/T141", "MAE/T142"}
+    for key in hidden:
+        assert not specs[key].printed_view, key
+    for key in ("MAE/T2", "MAE/T5", "MAE/T7", "MAE/T10", "MAE/T11", "MAE/T13", "MAE/T15",
+                "MAE/T20", "MAE/T23", "MAE/A1", "MEF/II"):
+        assert specs[key].printed_view, key
+
+
+def test_a_hidden_layout_labels_each_column_with_its_agreed_label():
+    """MAE T9 p45: `Mio €`, `%`, `licenze`, not year headings zipped onto the
+    measures; T6's year columns name their years."""
+    import ExtractTables
+    labels = {c.key: lab for lab, c in ExtractTables.column_labels(extract.specs()["MAE/T9"], None, "2025")}
+    assert labels["valore_mio_euro"] == "Mio €" and labels["numero_licenze"] == "licenze"
+    assert labels["anno"] == "Anno 2021|Anno 2022|Anno 2023|Anno 2024|Anno 2025"
+    t6 = {c.key: lab for lab, c in ExtractTables.column_labels(extract.specs()["MAE/T6"], None, "2025")}
+    assert t6["valore"] == "2025|2024|2023|2022|2021"
+
+
+def test_a_known_print_discrepancy_keeps_its_own_status():
+    """T12's totals one unit off the rows are rounding at the source; T16's LGP
+    total is an error in the print (maintainer, 2026-10-31, lib/data/known.tsv)."""
+    assert extract.known_status("MAE/T12", "total p48 numero_parti (2022)", "368.433.463") == "ROUNDING"
+    assert extract.known_status("MAE/T16", "total p58 lgp", "955.027.110,40") == "PRINT"
+    assert extract.known_status("MAE/T12", "total p48 numero_parti (2022)", "368.433.464") is None
+    assert extract.known_status("MAE/E", "subtotal p832 valore_euro (CALZONI S.r.L.)",
+                                "32.212.217,15") is None
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_an_agency_printed_with_its_own_cab_keeps_it(year, sources):
+    """MEF AA p273: the amount filed under `DEUTSCHE BANK SPA (CAB 01612)`
+    (Agenzia/Sportello) keeps `cab` 01600, the intermediary's branch, and gets
+    `agenzia_cab` 01612 (maintainer, 2026-10-31)."""
+    import ExtractTables
+    from lib import source
+    spec = extract.specs()["MEF/AA"]
+    r = extract.read_table(year, "MEF/AA", pages=source.table_pages(year, "MEF/AA"))
+    rows, _ = ExtractTables.records(year, r, spec)
+    cols = [c for c, _k in ExtractTables.columns_of(spec)]
+    names = list(ExtractTables.META) + [x for c in cols for x in ([c, c + "_raw"]
+            if dict(ExtractTables.columns_of(spec))[c] in ("amount", "number", "date") else [c])] + ["flags"]
+    got = [dict(zip(names, row)) for row in rows]
+    hit = [g for g in got if (g.get("agenzia_sportello") or "").endswith("(CAB 01612)")]
+    assert hit and all(g["cab"] == "01600" and g["agenzia_cab"] == "01612" for g in hit)
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_total_takes_its_stacked_measure_too(year, sources):
+    """MAE T4 p30: the TOTALE row prints `100%` under each year's value, as each
+    band prints its share: the total's, stored and checked."""
+    from lib import source
+    r = extract.read_table(year, "MAE/T4", pages=source.table_pages(year, "MAE/T4"))
+    total = [x for x in r.rows if x["kind"] == "total"]
+    assert len(total) == 1 and total[0]["cells"].count("100%") == 5

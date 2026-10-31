@@ -34,7 +34,10 @@ the printed grid (null when none was found).
 
 The database holds the table's facts only (its data rows); headings, subtotals and totals
 are layout, stored as the figures the table prints and put back by the rebuild. So the
-rebuilt rows must be the printed table: judge them against the image.
+rebuilt rows must be the printed table: judge them against the image. When `printed_view`
+is false (multi-year layouts: T1, T3, T4, T6, T9, T14.1, T14.2; maintainer, 2026-10-31)
+there is no rebuild and `rebuilt` is empty: query `sql_table` and judge its stored rows,
+one per printed row and year, against the image; a missing rebuild is no defect.
 
 Look at every image with Read. Pages are often rotated 90°; read them anyway.
 

@@ -320,11 +320,29 @@ def figures(year, key, result):
     return rows, issues
 
 
+def column_labels(spec, result, year):
+    """[(printed label, spec column)] for `column_def`: the header as read, one
+    line per printed column. A layout the rebuild does not draw (`printed_view`)
+    gets one line per SQL column, its agreed label with the years named: its
+    header is not one label per column (T9 prints its years as columns)."""
+    if spec.printed_view:
+        return list(zip(result.labels, result.columns))
+    seen, out = set(), []
+    for col in spec.printed:
+        if col.key not in seen:
+            seen.add(col.key)
+            out.append(("|".join(extract.year_label(x, year) for x in col.labels), col))
+    return out
+
+
 def view_def(spec, result):
     """How the printed table is laid out, for rebuilding it (`lib/views`)."""
     carry = next((c for c in spec.printed if c.type == "carry"), None)
     group = spec.group or carry
+    # Only where false: the table has no as-printed view, its rows only (multi-year layouts).
+    hidden = {} if spec.printed_view else {"printed_view": False}
     return json.dumps({
+        **hidden,
         "group": group.key if group else None,
         "group_prints": ("heading" if spec.group else "first_row") if group else None,
         "summed": {c.key: c.sum_sql() for c in spec.printed if c.sum},
@@ -359,7 +377,7 @@ def extract_one(db, year, key, spec):
         db.executemany(f"INSERT INTO {name} VALUES ({','.join('?' * len(rows[0]))})", rows)
     else:
         issues.append((None, "empty", "no row read: no header matched, or nothing under it"))
-    for i, (label, col) in enumerate(zip(result.labels, result.columns)):
+    for i, (label, col) in enumerate(column_labels(spec, result, year)):
         db.execute("INSERT OR IGNORE INTO column_def VALUES (?,?,?,?,?,?,?,?)",
                    (name, key, int(year), i, col.key, col.type, label, col.sum_sql()))
     shown, problems = figures(year, key, result)
@@ -378,7 +396,7 @@ def extract_one(db, year, key, spec):
                      str(c) if c is not None else None, status)
                     for name_, printed, c, status in results])
     tally = {s: sum(1 for x in results if x[3] == s)
-             for s in ("PASS", "ROUNDING", "FAIL", "UNCHECKED")}
+             for s in ("PASS", "ROUNDING", "PRINT", "FAIL", "UNCHECKED")}
     print(f"  {key:<14} {len(rows):>6} rows  pages {result.pages}  "
           f"issues {len(result.issues) + len(issues)}  checks "
           + " ".join(f"{s} {n}" for s, n in tally.items() if n))

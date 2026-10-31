@@ -296,7 +296,16 @@ def render(facts, figures, summary, spec):
                             "pdf_page": row["pdf_page"], "checks": []})
                 heading = group
             first = group != run or not scope
-            blank = (carry if not first else set()) | set(row.get("copied", ()))
+            # A carried value is printed where it changes, or where one left of
+            # it does (O1: a movement under its operator; P1: typology, operator,
+            # movement).
+            blank = set()
+            if not first and scope:
+                for i in sorted(carry):
+                    if row["cells"][i] != scope[-1]["cells"][i]:
+                        break
+                    blank.add(i)
+            blank |= set(row.get("copied", ()))
             cells = [("" if i in blank else c) for i, c in enumerate(row["cells"])]
             out.append({"kind": "data", "group": group, "cells": cells,
                         "pdf_page": row["pdf_page"], "checks": _rowsum_checks(row),

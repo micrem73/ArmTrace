@@ -107,6 +107,12 @@ MAE/O2	^Totale complessivo \(3\)$	sum spedizioni_nr
 MAE/O2	^di cui	-
 MAE/O2	^Esportazioni (definitive|temporanee)$	-
 MAE/O2	^Importazioni (definitive|temporanee)$	-
+MAE/N2	^Totale complessivo$	sum valore_in_euro
+MAE/N2	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
+MAE/N2	^Totale complessivo \(3\)$	sum spedizioni_nr
+MAE/N2	^di cui	-
+MAE/N2	^Esportazioni (definitive|temporanee)$	-
+MAE/N2	^Importazioni (definitive|temporanee)$	-
 MAE/P1	^Totale complessivo$	sum valore_in_euro
 MAE/P1	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
 MAE/P1	^Totale complessivo \(3\)$	sum spedizione_nr

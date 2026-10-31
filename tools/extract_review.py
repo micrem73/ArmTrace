@@ -42,7 +42,7 @@ h3{font-size:15px;margin:24px 0 6px}.pair{display:flex;gap:16px;align-items:flex
 table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #ddd;padding:2px 5px;vertical-align:top}
 th{background:#f3f3f3;text-align:left}.k-group td{background:#eef4ff;font-weight:600}
 .k-subtotal td{background:#fff6dc}.k-total td{background:#ffe4e4;font-weight:600}
-.FAIL{color:#b00020;font-weight:600}.ROUNDING{color:#8a5a00}.UNCHECKED{color:#555}.PASS{color:#0a6b2d}
+.FAIL{color:#b00020;font-weight:600}.ROUNDING{color:#8a5a00}.PRINT{color:#8a5a00}.UNCHECKED{color:#555}.PASS{color:#0a6b2d}
 .note{color:#555;font-size:12px}code{background:#f3f3f3;padding:0 3px}
 """
 
@@ -137,7 +137,9 @@ def build(year, pages, path, db_path=None):
         wanted = wanted or sample_pages(year, key)
         view, labels = [], []
         if db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone():
-            view = views.render(*views.from_db(db, key, year), extract.specs()[key])
+            spec = extract.specs()[key]
+            # A multi-year layout has no as-printed view: its page shows the rows only.
+            view = views.render(*views.from_db(db, key, year), spec) if spec.printed_view else []
             labels = [x for (x,) in db.execute(
                 "SELECT label_it FROM column_def WHERE table_key=? ORDER BY ordinal", (key,))]
         else:

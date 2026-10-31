@@ -529,7 +529,7 @@ def rule_segments(page, frame=None, min_len=RULE_MIN_LEN):
         drawings = []
     for path in drawings:
         stroked = "s" in (path.get("type") or "")
-        if _shaded(path):
+        if _shaded(path) or _white(path):
             continue
         for item in path.get("items", ()):
             if item[0] == "l":
@@ -546,6 +546,14 @@ def rule_segments(page, frame=None, min_len=RULE_MIN_LEN):
                     for a, b in ((r.tl, r.tr), (r.bl, r.br), (r.tl, r.bl), (r.tr, r.br)):
                         add(a, b)
     return {"walls": walls, "floors": floors}
+
+
+def _white(path):
+    """Drawn in white only, so not seen: no rule (MAE N1 p183 paints thin white
+    boxes across the operator's column, over its black walls)."""
+    paint = [c for c in (path.get("color") if "s" in (path.get("type") or "") else None,
+                         path.get("fill") if "f" in (path.get("type") or "") else None) if c]
+    return bool(paint) and all(min(c) >= 0.99 for c in paint)
 
 
 def _shaded(path):
@@ -1072,13 +1080,19 @@ def _cut_at_walls(band, columns):
     there: MAE H1's text layer prints `(P/N01` as one word, `(P/N` ending the
     Materiale cell and `01` the Tipo cell. Only a tail of up to four digits is
     cut, when it falls beyond the wall counted back from the word's end
-    (characters taken as evenly wide: a word holds no positions of its own)."""
+    (characters taken as evenly wide: a word holds no positions of its own),
+    and the cell beyond prints nothing of its own."""
     out = []
     for w in band:
         text = w.text.rstrip()
         wall = next((c["u1"] for c in columns[:-1] if w.u0 < c["u1"] - 1 < w.u1 - 1), None)
         cut = None
         tail = re.search(r"(?<=\D)\d{1,4}$", text)
+        # Only into a cell printing nothing else: beside its own `01`, F1's
+        # `... P/N 100403A2` overrunning the wall keeps its `2`.
+        beyond = next((c["u1"] for c in columns if c["u0"] >= wall - 1), None) if wall else None
+        if beyond is not None and any(o is not w and wall - 1 <= o.u0 < beyond for o in band):
+            tail = None
         if wall is not None and tail:
             width = (w.u1 - w.u0) / len(w.text)
             # Counted back from the word's end: its letters are wider than digits.
