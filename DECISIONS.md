@@ -1033,3 +1033,17 @@ table's key, so a later edition printing the same layout reads the same:
 - **A heading as OCR reads it**: `Dati` (or `DAL`, `DALI`), maybe `su`/`sulle`, then a word
   of seven letters or more nearly a kind (0.75 alike, or 0.6 and clearly nearer one); specks
   between are skipped. A reason's line (`dal 1.01.2020, nella società ...`) is none.
+
+## 2026-11-01 — the register (RNI) against the maintainer's compiled list
+
+- **The maintainer's list** (`In/aziende.txt`, gitignored, never committed): 590 companies
+  marked "Listed in the Companies National Register", their sources giving `Iscrizione RNI
+  <year>`, often the register number (`n° 961`), sometimes the cancellation. 547 match our
+  register (by number, else by name compared without case, punctuation, legal forms or the
+  list's `[...]` tags), 43 do not.
+- **Authoritative where we read by OCR** (maintainer): a name we read by OCR with a mark of
+  noise (a lowercase letter or digit inside a word, a stray letter, `:` `—` `_`), its letters
+  otherwise the list's, takes the list's name (22 rows, `corrections.tsv`, noted as from the
+  list). Other differences (the list's spelling, acronyms, later names; years; numbers) go to
+  the maintainer on a review page: the list's year marks when its compiler found a company
+  (2012 on), and its numbers include earlier enrolments of re-enrolled companies.
