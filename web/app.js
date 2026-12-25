@@ -425,6 +425,10 @@ WHERE year = 2025
 ORDER BY valore_euro DESC
 LIMIT 20`;
   const out = el("div");
+  // the example questions (queries/<year>.sql, table esempio): the one in the editor says what it asks
+  const examples = objects("SELECT name FROM sqlite_master WHERE name = 'esempio'").length
+    ? objects("SELECT year, n, titolo, testo, sql FROM esempio ORDER BY year DESC, n") : [];
+  const about = el("div", { class: "about" });
   const share = el("button", { onclick: async () => {
     try { await navigator.clipboard.writeText(location.href); share.textContent = "Link copiato"; }
     catch { share.textContent = "Copia il link dalla barra degli indirizzi"; }
@@ -434,6 +438,8 @@ LIMIT 20`;
   function run() {
     const sql = text.value.trim();
     history.replaceState(null, "", "#sql=" + encodeURIComponent(sql));
+    const ex = examples.find(e => e.sql === sql);
+    about.replaceChildren(...(ex ? [el("h2", {}, ex.titolo), ex.testo && el("p", {}, ex.testo)] : []));
     const t0 = performance.now();
     try {
       const results = db.exec(sql);
@@ -452,15 +458,23 @@ LIMIT 20`;
     el("h1", {}, "SQL"),
     el("p", { class: "lead" },
       "Interroga direttamente il database. Gira tutto nel tuo browser, in sola lettura: nessuna query può cambiare i dati. " +
-      "Le righe con source_file e pdf_page ricevono il link alla pagina della relazione."),
+      "Le righe con source_file e pdf_page ricevono il link alla pagina della relazione. " +
+      "Le domande sono esempi pronti: aprile, poi modificale."),
     el("div", { class: "sqlgrid" },
-      schema(text, run),
-      el("div", {}, text,
+      el("div", { class: "side" }, questions(examples), schema(text, run)),
+      el("div", {}, about, text,
         el("div", { class: "controls" },
           el("button", { class: "primary", onclick: run }, "Esegui"),
           el("span", { class: "count" }, "Ctrl+Invio"), share),
         out)));
   run();
+}
+
+function questions(examples) {
+  if (!examples.length) return null;
+  return el("nav", { class: "questions" }, el("h2", {}, "Domande"),
+    el("ol", {}, examples.map(e => el("li", {},
+      el("a", { href: "#sql=" + encodeURIComponent(e.sql), title: e.testo }, e.titolo)))));
 }
 
 function schema(text, run) {

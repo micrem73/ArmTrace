@@ -88,6 +88,26 @@ def test_years_join_into_one_table(tmp_path):
         (2024, 2), (2025, 2)]
 
 
+def test_example_queries_come_from_the_queries_file(tmp_path):
+    """queries/<year>.sql (`-- N. Titolo`, its text below, then the query) becomes
+    the `esempio` table the SQL view lists; a query that fails is refused."""
+    make_year(tmp_path, 2025)
+    (tmp_path / "queries").mkdir()
+    (tmp_path / "queries" / "2025.sql").write_text(
+        "-- header, not an example\n\n"
+        "-- 1. Gli operatori\n--    Uno per riga,\n--    in ordine.\n"
+        "SELECT operatore FROM mae_a1;\n\n"
+        "-- 2. Quante righe\nSELECT count(*) AS n FROM mae_a1;\n", encoding="utf-8")
+    db = sqlite3.connect(build_site.build(tmp_path, tmp_path / "site")[0])
+    assert db.execute("SELECT year, n, titolo, testo, sql FROM esempio ORDER BY n").fetchall() == [
+        (2025, 1, "Gli operatori", "Uno per riga, in ordine.", "SELECT operatore FROM mae_a1"),
+        (2025, 2, "Quante righe", "", "SELECT count(*) AS n FROM mae_a1")]
+    (tmp_path / "queries" / "2025.sql").write_text(
+        "-- 1. Rotta\nSELECT nothing FROM nowhere;\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="Rotta"):
+        build_site.build(tmp_path, tmp_path / "site")
+
+
 def test_renamed_column_is_refused_not_guessed(tmp_path):
     """A column renamed in another year needs a migration in the extractor."""
     make_year(tmp_path, 2024, table_cols="ditta TEXT, euro DECIMAL, euro_raw TEXT")

@@ -8,12 +8,16 @@ Reads, never writes, what the pipeline published under <root>/Out/:
     Out/<year>/armtrace-<year>.sqlite   rows as printed (SQL extraction)
     Out/<year>/tablesindex.sqlite       every table found (step 1)
 
-and <root>/In/manifest.tsv for the official URL of each source volume. Writes
+<root>/In/manifest.tsv for the official URL of each source volume, and
+<root>/queries/<year>.sql for the example questions. Writes
 
     site/                 a copy of web/, files addressed by content (stamp)
     site/armtrace.sqlite  the rows of every year, plus
         catalogo          one row per table found, with the SQL table holding it
         fonte             one row per source volume: official URL, SHA-256
+        esempio           the example questions the SQL view lists (queries/<year>.sql:
+                          `-- N. Titolo`, its text in the comment lines below, the
+                          query); each is run once, a failing one refuses the build
 
 A row is traced to its page by (source_file, pdf_page) -> fonte.url#page=N; the
 page builds the link, so no column is added to the printed rows. Same inputs
@@ -49,7 +53,12 @@ CREATE TABLE fonte (
     year INTEGER, file TEXT, volume TEXT, pages INTEGER, url TEXT, sha256 TEXT,
     PRIMARY KEY (year, file)
 );
+CREATE TABLE esempio (
+    year INTEGER, n INTEGER, titolo TEXT, testo TEXT, sql TEXT,
+    PRIMARY KEY (year, n)
+);
 """
+EXAMPLE_HEAD = re.compile(r"^-- (\d+)\. (.+)$")
 
 
 def ro(path):
@@ -153,6 +162,37 @@ def add_sources(dst, root):
     dst.commit()
 
 
+def examples(path):
+    """[(n, titolo, testo, sql)] of a queries file: a `-- N. Titolo` line opens an
+    example, the comment lines under it are its text, the rest up to `;` its query."""
+    found, current = [], None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        head = EXAMPLE_HEAD.match(line)
+        if head:
+            current = [int(head.group(1)), head.group(2).strip(), [], []]
+            found.append(current)
+        elif current is not None and line.startswith("--") and not current[3]:
+            current[2].append(line[2:].strip())
+        elif current is not None and line.strip():
+            current[3].append(line)
+    return [(n, title, " ".join(t for t in text if t),
+             "\n".join(sql).strip().rstrip(";").strip()) for n, title, text, sql in found]
+
+
+def add_examples(dst, root, years):
+    for year in years:
+        path = Path(root, "queries", f"{year}.sql")
+        if not path.exists():
+            continue
+        for n, title, text, sql in examples(path):
+            try:
+                dst.execute(sql).fetchall()
+            except sqlite3.Error as e:
+                sys.exit(f"{path} {n}. {title}: {e}")
+            dst.execute("INSERT INTO esempio VALUES (?,?,?,?,?)", (year, n, title, text, sql))
+    dst.commit()
+
+
 def build(root, out):
     years = data_dbs(root)
     if not years:
@@ -169,6 +209,7 @@ def build(root, out):
     add_catalogue(dst, root, years)
     add_sources(dst, root)
     views.add_register(dst)
+    add_examples(dst, root, years)
     dst.commit()
     dst.execute("VACUUM")
     dst.close()

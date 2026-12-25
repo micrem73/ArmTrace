@@ -83,6 +83,11 @@ td.null { color: var(--muted); }
 .sqlgrid { display: grid; grid-template-columns: 1fr; gap: 16px; }
 @media (min-width: 900px) { .sqlgrid { grid-template-columns: 260px 1fr; } }
 .schema { font-size: 13px; max-height: 75vh; overflow: auto; }
+.questions { font-size: 14px; margin-bottom: 16px; }
+.questions ol { padding-left: 20px; margin: 4px 0; }
+.questions li { margin: 4px 0; }
+.about h2 { font-size: 18px; margin: 0 0 4px; }
+.about p { color: var(--muted); margin: 0 0 12px; max-width: 70ch; }
 .schema details { border-bottom: 1px solid var(--line); padding: 4px 0; }
 .schema summary { cursor: pointer; font-family: var(--mono); }
 .schema li { font-family: var(--mono); color: var(--muted); list-style: none; }

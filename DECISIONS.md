@@ -962,3 +962,18 @@ Chosen on the review page (one choice per point, from the source pages and the f
   `Out/<year>/import-verdicts.tsv` (table, content hash judged, verdict, kind, cause); a
   table folder with no verdict takes it back from there while its content is the one judged.
   One file instead of the folders' 460.
+
+## 2026-12-25 Explorer: example questions in the SQL view
+
+- **Ten questions on 2025, written as queries** (`queries/2025.sql`, maintainer): where the
+  licences go, licensed against exported against paid, one company in the three sources,
+  concentration, weapons and munitions outside EU/NATO, the banks, where the money comes
+  from, a country profile, the intergovernmental programmes. They show what no single table
+  of the report shows: MAE, Dogane and MEF side by side, joined by `id_ditta`.
+- **One file, loaded into the site's database** (`build_site.py` → `esempio`): the SQL view
+  lists them as "Domande" and shows the text of the one in the editor. Each is run at build
+  time; a failing one refuses the build, so the site never lists a broken question.
+- **What the queries assume**: MEF rows printing no country take it from the row opening
+  their authorisation (`riga_autorizzazione`; 2,2 of 6 billion would have none);
+  "outside EU/NATO" is B4's own area plus the United States and Canada by name; the Dogane
+  area codes 1-3 are not used, the report prints no legend for them.
