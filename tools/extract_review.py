@@ -9,10 +9,12 @@ chosen source pages beside the rows read from each. Per table: rows by kind,
 every check that is not a PASS, and for a FAIL on a subtotal the lines whose
 value equals the gap (a hint for the reviewer, never applied).
 
-The full page (review stop C) opens with the year's totals report, every
-table's checks by status, then the pilot tables and a sample of the others:
-`--sample N` tables drawn by authority, seeded by the year so the same
-database gives the same page.
+The full page (review stop C) is a to-do for the reviewer: a sample of the
+tables beside their pages (`--sample N`, drawn by authority and seeded by
+the year, so the same database gives the same page; the pilot tables passed
+stop B and are left out), the values the reader could not take as printed,
+and the printed figures that do not add up. Each item takes an answer, kept
+in the browser and copied out as text for the maintainer to paste.
 """
 import argparse
 import base64
@@ -50,13 +52,23 @@ th{background:#f3f3f3;text-align:left}.k-group td{background:#eef4ff;font-weight
 .k-subtotal td{background:#fff6dc}.k-total td{background:#ffe4e4;font-weight:600}
 .FAIL{color:#b00020;font-weight:600}.ROUNDING{color:#8a5a00}.PRINT{color:#8a5a00}.UNCHECKED{color:#555}.PASS{color:#0a6b2d}
 .note{color:#555;font-size:12px}code{background:#f3f3f3;padding:0 3px}
+.pair img.big{max-width:min(760px,50%);position:sticky;top:0}
+@media (max-width:900px){.pair img.big{max-width:100%;position:static}}
+.todo{background:#f5f7fa;border:1px solid #d7dde4;padding:10px 16px;max-width:900px}
+.todo li{margin:6px 0}.ask{margin:6px 0 10px;padding:8px 10px;background:#f5f7fa;border-left:3px solid #6b7c93;max-width:900px}
+.answer{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.answer input[type=text]{flex:1;min-width:240px;font:inherit;padding:3px 6px}
+.answer.ok{background:#e8f4ec}.answer.problem{background:#fdeaea}
+.item{border-top:1px solid #ddd;padding-top:8px;margin-top:14px}
+details{margin:6px 0}summary{cursor:pointer;color:#33507a}
+#copy{font:inherit;padding:4px 12px}#copied{color:#0a6b2d;margin-left:8px}
 """
 
 
-def page_image(year, key, pdf_page):
+def page_image(year, key, pdf_page, dpi=80):
     for sp in source.table_pages(year, key):
         if sp.pdf_page == pdf_page:
-            pix = sp.page.get_pixmap(dpi=80, clip=sp.clip)
+            pix = sp.page.get_pixmap(dpi=dpi, clip=sp.clip)
             return base64.b64encode(pix.tobytes("png")).decode()
     return None
 
@@ -129,33 +141,173 @@ def sample_pages(year, key):
     return sorted({pdf[0], pdf[len(pdf) // 2], pdf[-1]}) if pdf else []
 
 
-STATUSES = ("PASS", "ROUNDING", "PRINT", "FAIL", "UNCHECKED")
+
+ANSWER_JS = """
+<script>
+(function () {
+  const KEY = "extract-review-" + document.body.dataset.year;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+  document.querySelectorAll(".answer").forEach((box) => {
+    const id = box.dataset.id, a = saved[id] || {};
+    const note = box.querySelector("input[type=text]");
+    box.querySelectorAll("input[type=radio]").forEach((r) => { r.checked = r.value === a.v; });
+    note.value = a.note || "";
+    const paint = () => { box.className = "answer " + ((saved[id] || {}).v || ""); };
+    paint();
+    box.addEventListener("input", () => {
+      const r = box.querySelector("input[type=radio]:checked");
+      saved[id] = { v: r ? r.value : "", note: note.value.trim() }; store(); paint();
+    });
+  });
+  document.getElementById("copy").addEventListener("click", () => {
+    const lines = [...document.querySelectorAll(".answer")].map((box) => {
+      const a = saved[box.dataset.id] || {};
+      return box.dataset.id + ": " + (a.v || "not answered") + (a.note ? " - " + a.note : "");
+    });
+    const text = lines.join("\\n");
+    const done = () => { document.getElementById("copied").textContent = "Copied: paste it in the chat."; };
+    navigator.clipboard.writeText(text).then(done, () => {
+      const t = document.getElementById("answers"); t.hidden = false; t.value = text; t.select(); });
+  });
+})();
+</script>
+"""
 
 
-def totals_report(db):
-    """Every table's checks by status, and the year's sum: the totals report."""
-    rows = db.execute("SELECT table_key, status, count(*) FROM check_result GROUP BY 1, 2")
-    by = {}
-    for key, status, n in rows:
-        by.setdefault(key, {})[status] = n
-    keys = sorted(by, key=lambda k: (k.split("/")[0], k))
-    out = ["<h2>Totals report</h2><p class='note'>Every printed total, subtotal and "
-           "summary line, recomputed from the stored rows; cross-table checks (A2 = A1, "
-           "DOG M1 = M) counted under the summary table. ROUNDING: within 2 cents, or "
-           "judged rounding by the maintainer; PRINT: an error in the print "
-           "(lib/data/known.tsv).</p><table><tr><th>table</th>"
-           + "".join(f"<th>{s}</th>" for s in STATUSES) + "</tr>"]
-    year = {s: 0 for s in STATUSES}
-    for key in keys:
-        cells = []
-        for s in STATUSES:
-            n = by[key].get(s, 0)
-            year[s] += n
-            cells.append(f"<td class='{s if n and s != 'PASS' else ''}'>{n or ''}</td>")
-        out.append(f"<tr><td>{html.escape(key)}</td>{''.join(cells)}</tr>")
-    out.append("<tr><th>year</th>" + "".join(f"<th>{year[s]}</th>" for s in STATUSES)
-               + "</tr></table>")
+def answer(item):
+    """OK / problem for one item, and a note."""
+    i = html.escape(item, quote=True)
+    return (f"<div class='answer' data-id='{i}'><label><input type='radio' name='{i}' value='ok'> "
+            "OK</label><label><input type='radio' name='{0}' value='problem'> Problem</label>"
+            "<input type='text' placeholder='what is wrong (row, value, page)'></div>").replace("{0}", i)
+
+
+def tally(db):
+    """Printed figures by status, for the year."""
+    return dict(db.execute("SELECT status, count(*) FROM check_result GROUP BY 1"))
+
+
+def table_part(db, year, key, wanted, failing=True):
+    """One table: its pages, each beside the rows the database gives back."""
+    out = []
+    name = extract.sql_name(key)
+    view, labels = [], []
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone():
+        spec = extract.specs()[key]
+        # A multi-year layout has no as-printed view: its page shows the rows only.
+        view = views.render(*views.from_db(db, key, year), spec) if spec.printed_view else []
+        labels = [x for (x,) in db.execute(
+            "SELECT label_it FROM column_def WHERE table_key=? ORDER BY ordinal", (key,))]
+    else:
+        db.execute(f"CREATE TEMP TABLE IF NOT EXISTS {name} (pdf_page INTEGER, printed_page INTEGER)")
+    pages = set(wanted) | (failing_pages(db, name, key) if failing else set())
+    for p in sorted(pages):
+        img = page_image(year, key, p, dpi=120)
+        printed = db.execute(f"SELECT printed_page FROM {name} WHERE pdf_page=? LIMIT 1",
+                             (p,)).fetchone()
+        out.append(f"<h3>{html.escape(key)}, PDF page {p}"
+                   + (f" (printed {printed[0]})" if printed else "") + "</h3><div class='pair'>")
+        if img:
+            out.append(f"<img class='big' alt='source page {p}' src='data:image/png;base64,{img}'>")
+        body = view_table(view, labels, p) if view else (
+            "<p class='note'>This table spans several years and has no as-printed view: "
+            "check its rows in the explorer.</p>")
+        out.append(f"<div class='rows'>{body}</div></div>")
     return out
+
+
+def review_page(year, keys, path, db_path=None):
+    """Review stop C: what the reviewer should look at, in order, with an answer each."""
+    db = sqlite3.connect(db_path or layout.year_dir(year) / f"armtrace-{year}.sqlite")
+    t = tally(db)
+    n_tables = db.execute("SELECT count(DISTINCT table_key) FROM column_def").fetchone()[0]
+    issues = db.execute("SELECT table_key, pdf_page, kind, detail FROM extract_issue "
+                        "ORDER BY table_key, pdf_page").fetchall()
+    bad = db.execute("SELECT table_key, check_name, printed, computed, status FROM check_result "
+                     "WHERE status IN ('FAIL', 'PRINT') ORDER BY table_key").fetchall()
+    known = {}
+    for line in (Path(__file__).resolve().parent.parent / "lib/data/known.tsv").read_text(
+            encoding="utf-8").splitlines():
+        f = line.split("\t")
+        if len(f) >= 5 and not line.startswith("#") and f[0] != "table":
+            known[(f[0], f[1])] = f[4]
+    out = [f"<!doctype html><meta charset='utf-8'><title>Import review {year}</title>"
+           f"<style>{CSS}</style><body data-year='{year}'><h1>Import review, {year}</h1>",
+           f"<p>{n_tables} tables are in the database. Of their printed totals, subtotals "
+           f"and summary lines, {t.get('PASS', 0)} equal the sum of their rows and "
+           f"{t.get('ROUNDING', 0)} differ by rounding only. {t.get('UNCHECKED', 0)} have "
+           "no rows to add up (such as <i>Restanti operatori</i>) and cannot be checked. "
+           "Nothing to do on those.</p>",
+           "<div class='todo'><b>What to check</b><ol>"
+           f"<li><a href='#sample'>{len(keys)} tables, drawn at random, beside their pages</a>: "
+           "the main task.</li>"
+           f"<li><a href='#issues'>{len(issues)} values the reader flagged</a>: is the value "
+           "stored right?</li>"
+           f"<li><a href='#sums'>{len(bad)} printed figures that do not add up</a>: already "
+           "decided; confirm, or say if you disagree.</li></ol>"
+           "Mark each item OK or Problem (with a note), then "
+           "<button id='copy' type='button'>copy my answers</button><span id='copied'></span>"
+           "<textarea id='answers' hidden rows='6' style='width:100%'></textarea>"
+           "<br><span class='note'>Answers stay in this browser until you copy them.</span>"
+           "</div>"]
+
+    out.append(f"<h2 id='sample'>1. {len(keys)} tables beside their pages</h2>"
+               "<div class='ask'>For each page, compare the photo with the rows on its right. "
+               "<b>Check:</b> the same rows, in the same order; the same names and numbers; "
+               "headings (blue), subtotals (yellow) and totals (red) where the page has them. "
+               "A total the rows do not give shows the rows' sum beside it.</div>")
+    for key in keys:
+        name = extract.sql_name(key)
+        n = db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone() else 0
+        st = dict(db.execute("SELECT status, count(*) FROM check_result WHERE table_key=? "
+                             "GROUP BY 1", (key,)))
+        sums = (f"{st.get('PASS', 0)} of {sum(st.values())} printed figures add up"
+                if st else "no printed figures to check")
+        pages = sample_pages(year, key)
+        out.append(f"<div class='item'><h2 style='border:0;margin-top:8px'>{html.escape(key)}</h2>"
+                   f"<p class='note'>{n} rows; {sums}; pages shown: first, middle, last "
+                   f"({', '.join(map(str, pages))}).</p>")
+        out += table_part(db, year, key, pages, failing=False)
+        out.append(answer(key) + "</div>")
+
+    out.append(f"<h2 id='issues'>2. {len(issues)} values the reader flagged</h2>"
+               "<div class='ask'><b>Check:</b> on the page, is the value stored as shown? "
+               "<i>not a number</i>: a dash or <i>di cui:</i> in an amount column, stored as "
+               "empty. <i>undecoded</i>: characters the PDF's font does not name, kept as "
+               "printed. <i>carry</i>: a name cut at the page foot, joined to its group.</div>")
+    for k, p, kind, detail in issues:
+        item = f"{k} p{p} {kind}: {detail}"
+        out.append(f"<div class='item'><b>{html.escape(k)}</b>, page {p}, "
+                   f"<i>{html.escape(kind)}</i>: <code>{html.escape(detail)}</code>"
+                   "<details><summary>show the page</summary>")
+        out += table_part(db, year, k, [p], failing=False)
+        out.append("</details>" + answer(item) + "</div>")
+
+    out.append(f"<h2 id='sums'>3. {len(bad)} printed figures that do not add up</h2>"
+               "<div class='ask'>Decided on 31 October: these are kept as printed. MAE C1 "
+               "and E print amounts their rows do not carry (FAIL, kept); MAE T16 has an "
+               "error in the print (PRINT). <b>Check:</b> only whether you still agree.</div>")
+    for k in dict.fromkeys(r[0] for r in bad):
+        rows = [r for r in bad if r[0] == k]
+        out.append(f"<div class='item'><b>{html.escape(k)}</b><table><tr><th>figure</th>"
+                   "<th>printed</th><th>rows give</th><th>status</th></tr>")
+        for _k, check, printed, computed, status in rows:
+            hint = gap_hints(db, extract.sql_name(k), k, check, printed, computed) \
+                if status == "FAIL" else ""
+            why = known.get((k, check), "")
+            out.append(f"<tr><td>{html.escape(check)}<span class='note'>{hint}"
+                       f"{(' - ' + html.escape(why)) if why else ''}</span></td><td>{printed}</td>"
+                       f"<td>{computed if computed is not None else ''}</td>"
+                       f"<td class='{status}'>{status}</td></tr>")
+        out.append("</table><details><summary>show the pages</summary>")
+        out += table_part(db, year, k, [], failing=True)
+        out.append("</details>" + answer(k + " sums") + "</div>")
+    out.append(ANSWER_JS)
+    path.write_text("\n".join(out), encoding="utf-8")
+    print(f"wrote {path}")
 
 
 def sample(year, n, skip):
@@ -173,7 +325,7 @@ def sample(year, n, skip):
     return out
 
 
-def build(year, pages, path, db_path=None, totals=False):
+def build(year, pages, path, db_path=None):
     db = sqlite3.connect(db_path or layout.year_dir(year) / f"armtrace-{year}.sqlite")
     out = [f"<!doctype html><meta charset='utf-8'><title>Extraction review {year}</title>"
            f"<style>{CSS}</style><h1>Extraction review, {year}</h1>",
@@ -182,8 +334,6 @@ def build(year, pages, path, db_path=None, totals=False):
            "from the printed figures. Group headings blue, subtotals yellow, totals red; "
            "where a figure and its rows disagree, the rows' sum is shown beside it. "
            "Every check that is not a PASS is listed.</p>"]
-    if totals:
-        out += totals_report(db)
     for key, wanted in pages.items():
         name = extract.sql_name(key)
         wanted = wanted or sample_pages(year, key)
@@ -251,13 +401,12 @@ if __name__ == "__main__":
                         "tools/import_queue.py) instead of Out/<year>/'s")
     parser.add_argument("--html", type=Path, help="write the page here")
     parser.add_argument("--sample", type=int, default=12,
-                        help="tables beside the pilot ones on the full page (default 12)")
+                        help="tables drawn for the full page, the pilot ones left out (default 12)")
     args = parser.parse_args()
     if args.only:
         build(args.year, {k: DEFAULT_PAGES.get(k, []) for k in args.only},
               args.html or layout.work_year(args.year) / "extract-review-only.html",
               args.db)
     else:
-        pages = dict(DEFAULT_PAGES)
-        pages.update({k: [] for k in sample(args.year, args.sample, DEFAULT_PAGES)})
-        build(args.year, pages, layout.year_dir(args.year) / "extract-review.html", totals=True)
+        review_page(args.year, sample(args.year, args.sample, DEFAULT_PAGES),
+                    layout.year_dir(args.year) / "extract-review.html")
