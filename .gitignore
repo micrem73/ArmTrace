@@ -40,3 +40,6 @@ Out/**
 
 # Built explorer (tools/build_site.py): regenerable from web/ and Out/.
 site/
+# A human-compiled register of companies (the maintainer's), used to check the
+# extraction of Difesa A5/2: never committed.
+In/aziende.txt
