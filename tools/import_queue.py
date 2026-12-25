@@ -25,10 +25,13 @@ table-importer agent. Actions, in the order a table meets them:
 after a code fix: a table whose rows changed comes back as `recheck`.
 --render KEY writes the table's review page and records which rows it shows
 (checked.json): the verdict is about those rows.
-Writes Out/.work/<year>/import-queue.tsv. Exit 0.
+Writes Out/.work/<year>/import-queue.tsv, and the verdicts with the content each
+judged to Out/<year>/import-verdicts.tsv (in git): a folder with no verdict takes
+its table's back from there while the content is the one judged. Exit 0.
 """
 import argparse
 import contextlib
+import csv
 import hashlib
 import json
 import sqlite3
@@ -154,6 +157,45 @@ def _read(path):
         return None
 
 
+def verdicts_path(year):
+    """The agents' verdicts, in git: the table folders are regenerable, they are not."""
+    return layout.year_dir(year, ROOT) / "import-verdicts.tsv"
+
+
+VERDICT_COLUMNS = ("key", "content", "verdict", "kind", "cause")
+
+
+def save_verdicts(path, folders):
+    """Each table's check verdict and the content it judged, one line per table
+    ({key: folder}); a table with none is left out."""
+    lines = ["\t".join(VERDICT_COLUMNS)]
+    for key in sorted(folders):
+        verdict = _read(folders[key] / "verdict.json") or {}
+        checked = _read(folders[key] / "checked.json") or {}
+        if not verdict.get("verdict") or not checked.get("content") \
+                or verdict.get("mode") == "columns":
+            continue
+        cause = " ".join(str(verdict.get("cause") or "").split())
+        lines.append("\t".join((key, checked["content"], verdict["verdict"],
+                                verdict.get("kind") or "", cause)))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def restore_verdict(path, key, folder, current):
+    """A folder with no verdict takes its table's from the committed list, when
+    the content now is the content judged (a fresh checkout, after --extract)."""
+    if (folder / "verdict.json").exists() or not path.exists():
+        return
+    with open(path, encoding="utf-8") as fh:
+        row = next((r for r in csv.DictReader(fh, delimiter="\t") if r["key"] == key), None)
+    if row is None or row["content"] != current:
+        return
+    (folder / "verdict.json").write_text(json.dumps(
+        {"verdict": row["verdict"], "kind": row["kind"] or None, "cause": row["cause"],
+         "restored": path.name}, ensure_ascii=False), encoding="utf-8")
+    (folder / "checked.json").write_text(json.dumps({"content": current}), encoding="utf-8")
+
+
 def action_of(year, key, specs):
     folder = folder_of(year, key)
     folder.mkdir(parents=True, exist_ok=True)
@@ -172,6 +214,7 @@ def action_of(year, key, specs):
     current = content(year, key)
     if current is None:
         return "extract", "not extracted", False
+    restore_verdict(verdicts_path(year), key, folder, current)
     return decide(folder, current)
 
 
@@ -202,6 +245,7 @@ def main(argv=None):
             fh.write("key\taction\treason\n")
             for key, action, reason in queue:
                 fh.write(f"{key}\t{action}\t{reason.replace(chr(9), ' ')}\n")
+        save_verdicts(verdicts_path(year), {k: folder_of(year, k) for k in keys})
     counts = {}
     for _k, action, _r in queue:
         counts[action] = counts.get(action, 0) + 1

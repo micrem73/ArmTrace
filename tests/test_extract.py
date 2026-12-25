@@ -740,6 +740,29 @@ def test_a_table_not_imported_is_decided_and_never_extracted():
     assert action == "done" and reason.startswith("not imported")
 
 
+def test_a_verdict_comes_back_from_the_committed_list_on_its_own_content(tmp_path):
+    """`Out/<year>/import/` is regenerable, the agents' verdicts are not: the
+    queue writes them to `Out/<year>/import-verdicts.tsv` (in git), and a table
+    folder without a verdict takes it back from there, only while the table's
+    content is the one judged (maintainer, 2026-12-25)."""
+    import json
+    sys.path.insert(0, str(ROOT / "tools"))
+    import import_queue
+    from recheck import decide
+    folder, listing = tmp_path / "MAE_B4", tmp_path / "import-verdicts.tsv"
+    folder.mkdir()
+    (folder / "verdict.json").write_text(json.dumps(
+        {"verdict": "PASS", "kind": None, "cause": "ok"}), encoding="utf-8")
+    (folder / "checked.json").write_text(json.dumps({"content": "abc"}), encoding="utf-8")
+    import_queue.save_verdicts(listing, {"MAE/B4": folder})
+    for name in ("verdict.json", "checked.json"):
+        (folder / name).unlink()
+    import_queue.restore_verdict(listing, "MAE/B4", folder, "other")   # content changed
+    assert decide(folder, "other")[0] == "check"
+    import_queue.restore_verdict(listing, "MAE/B4", folder, "abc")
+    assert decide(folder, "abc")[0] == "done"
+
+
 @pytest.mark.parametrize("year", ["2025"])
 def test_a_block_label_printed_upright_fills_every_row_of_its_cell(year, sources):
     """T12 prints each year once, upright, in a box spanning its four rows

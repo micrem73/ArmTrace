@@ -957,3 +957,8 @@ Chosen on the review page (one choice per point, from the source pages and the f
   - What the agents can miss: the eval measures the kinds of breakage it seeds (shifted,
     dropped, merged, misread rows, wrong totals); a defect of another kind on a page no
     check covers would pass.
+- **The agents' verdicts are kept in git** (maintainer, 2026-12-25): `Out/<year>/import/`
+  is regenerable, its verdicts are not (an agent per table). `import_queue.py` writes
+  `Out/<year>/import-verdicts.tsv` (table, content hash judged, verdict, kind, cause); a
+  table folder with no verdict takes it back from there while its content is the one judged.
+  One file instead of the folders' 460.
