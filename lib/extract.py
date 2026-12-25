@@ -2179,8 +2179,30 @@ def _loose_rows(words, top, bottom, columns, tight, label_of=None):
         return next((key for key, u0, u1, _label in columns if u0 <= at(w) < u1), None)
 
     below = [w for w in words if top < w.vmid <= bottom and left <= at(w) < right]
-    header_to = None        # the bottom of a labels line met
+    figure = r"(?:\d{5}|0\d{3}),?|\d{1,2}/\d{2}/(?:\d{4}|\d{2})"
+    bands = []
     for band in geo.row_bands(below):
+        # A line with no figure just over a line of figures with nothing in its columns,
+        # less than a line's height over them, is that row's: on a tilted page (1998 p128) each
+        # name sits over its own figures, not under the row before. Specks aside.
+        if bands and any(re.fullmatch(figure, w.text) for w in band):
+            last = bands[-1]
+
+            def held(b):
+                return {column_of(w) for w in b if len(re.sub(r"[\W_]", "", w.text)) > 1}
+
+            if (not any(re.fullmatch(figure, w.text) for w in last)
+                    and not any(re.match(r"motivazion[ei]", w.text, re.IGNORECASE) for w in last)
+                    and held(last) and not held(last) & held(band)
+                    and min(w.v0 for w in band) - max(w.v1 for w in last)
+                    < max(w.size for w in last)):
+                # a speck the figures' line has in the name's column is the scan's
+                bands[-1] = last + [w for w in band if column_of(w) not in held(last)
+                                    or len(re.sub(r"[\W_]", "", w.text)) > 1]
+                continue
+        bands.append(band)
+    header_to = None        # the bottom of a labels line met
+    for band in bands:
         text = " ".join(w.text for w in band)
         if GRID_TOTAL.match(text) or GRID_HEADING.match(text) or GRID_HEADING_LOOSE.match(text):
             break

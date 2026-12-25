@@ -358,6 +358,17 @@ def test_the_2007_2010_grids_read(year, sources, counts):
            sum(1 for x in rows if x["data_cancellazione"]))
     assert got == counts
     assert set(checks) <= {"PASS"}
+    if year == "1998":
+        # p128 is tilted: each name sits a little over its figures, closer to them
+        # than to the row above, and is theirs (the maintainer's reading, 2026-11-01).
+        names = {x["numero_iscrizione"]: x["denominazione"] for x in rows
+                 if x["data_iscrizione"] and not x["data_cancellazione"]}
+        assert names["00293"] == "ASE S.P.A."
+        assert names["00295"] == "FAREM S.P.A."
+        assert names["00296"] == "SALVADORI SALVADORE S.P.A."
+        assert names["00297"] == "AEG ITALIANA S.P.A,"
+        assert names["00298"] == "TCE S.R.L"
+        assert names["00300"] == "TISSRL."
     if year == "2008":
         abb = next(x for x in rows if x["numero_iscrizione"] == "00409")
         assert (abb["denominazione"], abb["motivazione"]) == (
