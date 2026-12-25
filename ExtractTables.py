@@ -307,8 +307,12 @@ def figures(year, key, result):
             value, problem = extract.parse("amount", raw.split(" (")[0].strip())
             if raw.startswith("(pari a"):
                 value, problem = None, None
+            # A summary line's label printed in a value column (`di cui:` under N2's
+            # total) is the label, not a misread figure.
+            label = any(rx.search(raw) for rx, _ in extract.specs()[key].totals) \
+                if r["kind"] == "line" else False
             if problem and col.sum and not extract.TOTAL_LEAD.match(raw) \
-                    and not extract.SUBTOTAL_TAIL.match(raw):
+                    and not extract.SUBTOTAL_TAIL.match(raw) and not label:
                 issues.append((r["pdf_page"], problem, f"{r['kind']} {col.key} {raw!r}"))
             rows.append((int(year), key, r["kind"], r["row_ord"], r["pdf_page"],
                          r["printed_page"], r["group"], i, None,

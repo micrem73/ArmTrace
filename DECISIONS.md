@@ -930,3 +930,30 @@ Chosen on the review page (one choice per point, from the source pages and the f
   `column_def` gives one line per SQL column with its agreed label, years named.
 - **Accepted as they are**: a carried value printed again atop a page (N1, O1) is not
   rebuilt; O1's four `di cui` labels split between two columns.
+
+## 2026-12-25 Review stop C: passed on the agents' checks, with the doubts listed
+
+- **The sampled tables are judged by the agents, not by a person.** Comparing 12 tables
+  row by row with their pages is not a person's job (maintainer). Every table already has a
+  `table-importer` verdict on its current content (`import_queue.py`: the content hash of
+  the rows and checks it judged), and the importer eval catches 12 of 12 broken tables with
+  no false alarm on 10 good ones. Stop C passes on those verdicts. The page
+  (`tools/extract_review.py`) now asks a person only what an agent cannot settle.
+- **`di cui:` under a total lists its parts** (maintainer): under MAE N1, N2, O1, O2, P1,
+  P2's `Totale complessivo`, the lines Esportazioni / Importazioni definitive / temporanee
+  add up to it, column by column. `totals.tsv` rule `parts of total`, checked on the
+  `di cui:` line; 18 checks, all PASS or ROUNDING (a cent). The `di cui` lines of the other
+  MAE tables (B1-B3, C2, F2, G1, H2: `di cui relativi a ...`) are a share, not a partition,
+  and stay UNCHECKED.
+- **`€ -` is 0** (maintainer): a dash under its currency sign is read as any dash, no
+  reading issue; counted 0 in a sum. A `di cui:` label printed in a value column is a label.
+- **Kept, with the doubt stated**:
+  - MAE C1 p797: three material names with characters the font does not name (`Â€Œ`,
+    `` around HARPAX SMALL / MINI): stored as printed, `undecoded` (maintainer: OK).
+  - MEF GG p366: `REPUBBLICA DEL MONTENEGR`, cut at the page foot, stored as printed; its
+    group closes on `REPUBBLICA DEL MONTENEGRO Totale` (`carry` issue). Not answered.
+  - The figures that do not add up (C1, E: FAIL; T16: PRINT) as decided on 2026-10-31.
+    Not answered again.
+  - What the agents can miss: the eval measures the kinds of breakage it seeds (shifted,
+    dropped, merged, misread rows, wrong totals); a defect of another kind on a page no
+    check covers would pass.

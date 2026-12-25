@@ -8,6 +8,8 @@
 #   sum <col> where <col2>=$1      the same, on rows where <col2> is the label's group
 #   count <col>                    data rows where <col> is printed (or implied: an event's year)
 #   -                              none: listed UNCHECKED, kept
+#   parts of total                 the lines under it add up to the total over it, column by
+#                                  column (`di cui:` under MAE N-P's `Totale complessivo`)
 # A summary page line printing two values labels the second `(2)` (G2's `Totale : 556 ...`).
 #   ... unless <col>               rows where <col> is printed add nothing (as in columns.tsv)
 #   sum <col> over subtotal        the printed subtotals of <col> added up (A1's EURO total:
@@ -98,25 +100,25 @@ MAE/M2	^Totale complessivo \(2\)$	sum valore_in_euro
 MAE/O1	^Totale complessivo$	sum valore_in_euro
 MAE/O1	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
 MAE/O1	^Totale complessivo \(3\)$	sum spedizioni_nr
-MAE/O1	^di cui	-
+MAE/O1	^di cui	parts of total
 MAE/O1	^Esportazioni (definitive|temporanee)$	-
 MAE/O1	^Importazioni (definitive|temporanee)$	-
 MAE/O2	^Totale complessivo$	sum valore_in_euro
 MAE/O2	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
 MAE/O2	^Totale complessivo \(3\)$	sum spedizioni_nr
-MAE/O2	^di cui	-
+MAE/O2	^di cui	parts of total
 MAE/O2	^Esportazioni (definitive|temporanee)$	-
 MAE/O2	^Importazioni (definitive|temporanee)$	-
 MAE/N2	^Totale complessivo$	sum valore_in_euro
 MAE/N2	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
 MAE/N2	^Totale complessivo \(3\)$	sum spedizioni_nr
-MAE/N2	^di cui	-
+MAE/N2	^di cui	parts of total
 MAE/N2	^Esportazioni (definitive|temporanee)$	-
 MAE/N2	^Importazioni (definitive|temporanee)$	-
 MAE/P1	^Totale complessivo$	sum valore_in_euro
 MAE/P1	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
 MAE/P1	^Totale complessivo \(3\)$	sum spedizione_nr
-MAE/P1	^di cui	-
+MAE/P1	^di cui	parts of total
 MAE/P1	^Esportazioni definitive	-
 MAE/P1	^Esportazioni temporanee	-
 MAE/P1	^Importazioni definitive	-
@@ -124,7 +126,7 @@ MAE/P1	^Importazioni temporanee	-
 MAE/P2	^Totale complessivo$	sum valore_in_euro
 MAE/P2	^Totale complessivo \(2\)$	sum valore_fini_doganali_in_euro
 MAE/P2	^Totale complessivo \(3\)$	sum spedizioni_nr
-MAE/P2	^di cui	-
+MAE/P2	^di cui	parts of total
 MAE/P2	^Esportazioni definitive	-
 MAE/P2	^Esportazioni temporanee	-
 MAE/P2	^Importazioni definitive	-
@@ -134,7 +136,7 @@ MEF/REL/SALDI	^Totali \(Imp \+ Esp\.\) \(2\)$	sum importi_accessori_segnalati
 MAE/N1	^Totali$	sum valore_in_euro
 MAE/N1	^Totali \(2\)$	sum val_fini_dog
 MAE/N1	^Totali \(3\)$	sum spedizioni_nr
-MAE/N1	^di cui	-
+MAE/N1	^di cui	parts of total
 MAE/N1	^Esportazioni definitive	-
 MAE/N1	^Esportazioni temporanee	-
 MAE/N1	^Importazioni definitive	-

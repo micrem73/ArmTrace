@@ -83,7 +83,7 @@ Decisions and their reasons are in `DECISIONS.md`; measurements live beside the 
   2. MAE summary tables printed without a ruled grid: B4, D, G1, G2, I, F1. Done (2026-10-24, DECISIONS.md): read, checked, no FAIL, columns agreed, importer PASS on all six.
   3. The rest of 2025's 156 tables. Done (2026-10-31): every table has agreed columns, reads, and passed an importer check on the current code (152 done; C1 and E keep their FAILs of amounts counted but not printed, N1 and O1 their accepted as-printed differences, maintainer 2026-10-31); company clusters decided; `make check`, both evals clean. Print discrepancies judged by the maintainer are in `lib/data/known.tsv` (ROUNDING, PRINT); multi-year layouts have no as-printed view (`Spec.printed_view`). Decisions in DECISIONS.md 2026-10-30 and 2026-10-31.
   4. Store the A2 = A1 per-operator comparison as a check (cross-table witness). Done: `lib/data/views.tsv`, run at `--merge` into `check_result` (A2 = A1: 477 PASS; DOG M1 = M: 158 PASS).
-  5. Review stop C: totals report for the year, a sample of tables against their source pages.
+  5. Review stop C. Passed (2026-12-25, DECISIONS.md): on the `table-importer` verdicts of every table (154 of 156 PASS on current content, C1 and E kept FAIL as decided), with the doubts listed; `di cui` lines checked as parts of their total. Next: the explorer from `main` (`tools/build_site.py`), published on the maintainer's word. The register for other years is on branch `RNI_build`.
 - Unsupported, to be listed rather than split: 2001–2010 (no text layer), 2014 vol. I and 2015 (one table found).
 
 ## Ask, do not decide

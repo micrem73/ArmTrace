@@ -286,7 +286,11 @@ def render(facts, figures, summary, spec):
     out, scope, everything, lines, recent = [], [], [], [], []
     heading, run = object(), object()
     carry = None
+    parts = None        # `di cui:` under a total: the lines that make it up
     for row in sorted(facts + figures, key=lambda r: r["row_ord"]):
+        if parts is not None and row["kind"] != "line":
+            _parts_checks(out, parts)
+            parts = None
         if carry is None:
             carry = {i for i, c in enumerate(row["order"]) if c.type == "carry"}
         if row["kind"] == "data":
@@ -327,19 +331,54 @@ def render(facts, figures, summary, spec):
             if named:
                 mine = [r for r in within if any(r["cells"][i] == named.group(1) for i in carry)]
                 within = mine or within
+            label = next((c for c in row["cells"] if c), "")
+            rule = next((expr for rx, expr in spec.totals if rx.search(label)), None)
+            if parts is not None:
+                parts["rows"].append(len(out))
+            if rule == "parts of total":
+                total = next((x for x in reversed(lines) if x["kind"] == "total"), None)
+                parts = {"head": len(out), "total": total, "rows": []} if total else None
             out.append({"kind": row["kind"], "group": row["group"], "cells": list(row["cells"]),
-                        "pdf_page": row["pdf_page"],
-                        "checks": _figure_checks(row, within, spec, everything, lines, recent)})
+                        "pdf_page": row["pdf_page"], "order": row["order"],
+                        "checks": [] if rule == "parts of total" else
+                        _figure_checks(row, within, spec, everything, lines, recent)})
             lines.append(row)
             if row["kind"] == "total":
                 recent = []
             if row["kind"] == "subtotal":
                 scope, run = [], object()
+    if parts is not None:
+        _parts_checks(out, parts)
+    for row in out:
+        row.pop("order", None)
     for pdf_page, _printed_page, label, raw in summary:
         out.append({"kind": "summary", "group": None, "cells": [label, raw],
                     "pdf_page": pdf_page,
                     "checks": [_summary_check(label, raw, facts, figures, spec)]})
     return out
+
+
+def _parts_checks(out, parts):
+    """`parts of total` (totals.tsv): the lines under `di cui:` add up to the total
+    over it, column by column (MAE N-P: Esportazioni / Importazioni definitive /
+    temporanee; `€ -` is 0). Checked on the `di cui:` line; the parts' own
+    UNCHECKED entries go, the sum covers them."""
+    total, rows = parts["total"], [out[i] for i in parts["rows"]]
+    if not rows:
+        return
+    head = out[parts["head"]]
+    for i, col in enumerate(total["order"]):
+        if not col.sum:
+            continue
+        printed = total["cells"][i]
+        value = _printed_value(printed)
+        if value is None:
+            continue
+        computed = sum(_printed_value(r["cells"][i]) or 0 for r in rows)
+        head["checks"].append((f"di cui p{head['pdf_page']} {col.key}", printed, computed,
+                               extract._status(computed, value)))
+    for r in rows:
+        r["checks"] = [c for c in r["checks"] if c[3] != "UNCHECKED"]
 
 
 def checks(facts, figures, summary, spec):

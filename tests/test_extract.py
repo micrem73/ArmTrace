@@ -914,12 +914,30 @@ def test_an_in_grid_total_is_summed_and_di_cui_lines_found_by_their_label(year, 
     """MAE O2 p189: `Totale complessivo | € 437.171.810,17 di cui: | ...` is a
     row of the grid, checked as its column sums (a `totals.tsv` rule of the
     same label does not take it over); the `di cui` lines under it print their
-    label in the second column and are matched by it (`-`: unchecked)."""
+    label in the second column and are matched by it: the parts of the total,
+    which add up to it (`parts of total`, maintainer 2026-12-25)."""
     from collections import Counter
     from lib import source
     r = extract.read_table(year, "MAE/O2", pages=source.table_pages(year, "MAE/O2"))
     got = Counter(c[3] for c in extract.checks(r, extract.specs()["MAE/O2"]))
-    assert got == {"PASS": 3, "UNCHECKED": 11}, got     # `€ -` is no figure
+    assert got == {"PASS": 6}, got     # the total's three sums, then its three parts' sums
+
+
+@pytest.mark.parametrize("year", ["2025"])
+@pytest.mark.parametrize("key", ["MAE/N1", "MAE/N2", "MAE/O1", "MAE/O2", "MAE/P1", "MAE/P2"])
+def test_di_cui_lines_add_up_to_the_total_over_them(year, key, sources):
+    """N, O and P close on `Totale complessivo`, then `di cui:` and one line per
+    movement (Esportazioni / Importazioni definitive / temporanee): the parts of
+    the total, which add up to it column by column; `€ -` is 0, and neither it
+    nor the `di cui:` label printed in a value column is a reading issue
+    (maintainer, 2026-12-25)."""
+    import ExtractTables as E
+    from lib import source
+    r = extract.read_table(year, key, pages=source.table_pages(year, key))
+    parts = [c for c in extract.checks(r, extract.specs()[key]) if c[0].startswith("di cui")]
+    assert parts and all(c[3] in ("PASS", "ROUNDING") for c in parts), parts
+    _rows, issues = E.figures(year, key, r)
+    assert not [i for i in issues if i[1] == "not a number"], issues
 
 
 @pytest.mark.parametrize("year", ["2025"])

@@ -9,12 +9,13 @@ chosen source pages beside the rows read from each. Per table: rows by kind,
 every check that is not a PASS, and for a FAIL on a subtotal the lines whose
 value equals the gap (a hint for the reviewer, never applied).
 
-The full page (review stop C) is a to-do for the reviewer: a sample of the
-tables beside their pages (`--sample N`, drawn by authority and seeded by
-the year, so the same database gives the same page; the pilot tables passed
-stop B and are left out), the values the reader could not take as printed,
-and the printed figures that do not add up. Each item takes an answer, kept
-in the browser and copied out as text for the maintainer to paste.
+The full page (review stop C) asks a person only what the agents cannot
+settle: the values the reader could not take as printed and the printed
+figures that do not add up, each with an answer kept in the browser and
+copied out as text. A sample of the tables (`--sample N`, drawn by authority
+and seeded by the year; the pilot tables passed stop B) is shown beside its
+pages with each table's `table-importer` verdict, to look at if wished: the
+agents judged every table (DECISIONS.md 2026-12-25).
 """
 import argparse
 import base64
@@ -218,9 +219,23 @@ def table_part(db, year, key, wanted, failing=True):
     return out
 
 
+def verdicts(year):
+    """{action: [keys]} of every table, from `import_queue.py`: `done` is a
+    `table-importer` PASS on the table's current content."""
+    import import_queue
+    specs = extract.specs()
+    out = {}
+    for key in source.table_keys(year):
+        action, _reason, _ = import_queue.action_of(year, key, specs)
+        out.setdefault(action, []).append(key)
+    return out
+
+
 def review_page(year, keys, path, db_path=None):
     """Review stop C: what the reviewer should look at, in order, with an answer each."""
     db = sqlite3.connect(db_path or layout.year_dir(year) / f"armtrace-{year}.sqlite")
+    by_action = verdicts(year)
+    action_of = {k: a for a, ks in by_action.items() for k in ks}
     t = tally(db)
     n_tables = db.execute("SELECT count(DISTINCT table_key) FROM column_def").fetchone()[0]
     issues = db.execute("SELECT table_key, pdf_page, kind, detail FROM extract_issue "
@@ -239,45 +254,30 @@ def review_page(year, keys, path, db_path=None):
            f"and summary lines, {t.get('PASS', 0)} equal the sum of their rows and "
            f"{t.get('ROUNDING', 0)} differ by rounding only. {t.get('UNCHECKED', 0)} have "
            "no rows to add up (such as <i>Restanti operatori</i>) and cannot be checked. "
-           "Nothing to do on those.</p>",
+           "Nothing to do on those.</p>"
+           f"<p>Every table was compared with its pages by a <code>table-importer</code> agent: "
+           f"{len(by_action.get('done', []))} of {sum(map(len, by_action.values()))} pass on "
+           "their current content"
+           + "".join(f"; {html.escape(a)}: {', '.join(map(html.escape, ks))}"
+                     for a, ks in sorted(by_action.items()) if a != "done")
+           + ". No table needs a person's row-by-row look.</p>",
            "<div class='todo'><b>What to check</b><ol>"
-           f"<li><a href='#sample'>{len(keys)} tables, drawn at random, beside their pages</a>: "
-           "the main task.</li>"
            f"<li><a href='#issues'>{len(issues)} values the reader flagged</a>: is the value "
            "stored right?</li>"
            f"<li><a href='#sums'>{len(bad)} printed figures that do not add up</a>: already "
-           "decided; confirm, or say if you disagree.</li></ol>"
+           "decided; confirm, or say if you disagree.</li>"
+           f"<li><a href='#sample'>{len(keys)} tables beside their pages</a>: optional, to see "
+           "what the agents judged.</li></ol>"
            "Mark each item OK or Problem (with a note), then "
            "<button id='copy' type='button'>copy my answers</button><span id='copied'></span>"
            "<textarea id='answers' hidden rows='6' style='width:100%'></textarea>"
            "<br><span class='note'>Answers stay in this browser until you copy them.</span>"
            "</div>"]
 
-    out.append(f"<h2 id='sample'>1. {len(keys)} tables beside their pages</h2>"
-               "<div class='ask'>For each page, compare the photo with the rows on its right. "
-               "<b>Check:</b> the same rows, in the same order; the same names and numbers; "
-               "headings (blue), subtotals (yellow) and totals (red) where the page has them. "
-               "A total the rows do not give shows the rows' sum beside it.</div>")
-    for key in keys:
-        name = extract.sql_name(key)
-        n = db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] if db.execute(
-            "SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone() else 0
-        st = dict(db.execute("SELECT status, count(*) FROM check_result WHERE table_key=? "
-                             "GROUP BY 1", (key,)))
-        sums = (f"{st.get('PASS', 0)} of {sum(st.values())} printed figures add up"
-                if st else "no printed figures to check")
-        pages = sample_pages(year, key)
-        out.append(f"<div class='item'><h2 style='border:0;margin-top:8px'>{html.escape(key)}</h2>"
-                   f"<p class='note'>{n} rows; {sums}; pages shown: first, middle, last "
-                   f"({', '.join(map(str, pages))}).</p>")
-        out += table_part(db, year, key, pages, failing=False)
-        out.append(answer(key) + "</div>")
-
-    out.append(f"<h2 id='issues'>2. {len(issues)} values the reader flagged</h2>"
+    out.append(f"<h2 id='issues'>1. {len(issues)} values the reader flagged</h2>"
                "<div class='ask'><b>Check:</b> on the page, is the value stored as shown? "
-               "<i>not a number</i>: a dash or <i>di cui:</i> in an amount column, stored as "
-               "empty. <i>undecoded</i>: characters the PDF's font does not name, kept as "
-               "printed. <i>carry</i>: a name cut at the page foot, joined to its group.</div>")
+               "<i>undecoded</i>: characters the PDF's font does not name, kept as printed. "
+               "<i>carry</i>: a name cut at the page foot, joined to its group.</div>")
     for k, p, kind, detail in issues:
         item = f"{k} p{p} {kind}: {detail}"
         out.append(f"<div class='item'><b>{html.escape(k)}</b>, page {p}, "
@@ -286,7 +286,7 @@ def review_page(year, keys, path, db_path=None):
         out += table_part(db, year, k, [p], failing=False)
         out.append("</details>" + answer(item) + "</div>")
 
-    out.append(f"<h2 id='sums'>3. {len(bad)} printed figures that do not add up</h2>"
+    out.append(f"<h2 id='sums'>2. {len(bad)} printed figures that do not add up</h2>"
                "<div class='ask'>Decided on 31 October: these are kept as printed. MAE C1 "
                "and E print amounts their rows do not carry (FAIL, kept); MAE T16 has an "
                "error in the print (PRINT). <b>Check:</b> only whether you still agree.</div>")
@@ -305,6 +305,27 @@ def review_page(year, keys, path, db_path=None):
         out.append("</table><details><summary>show the pages</summary>")
         out += table_part(db, year, k, [], failing=True)
         out.append("</details>" + answer(k + " sums") + "</div>")
+    out.append(f"<h2 id='sample'>3. {len(keys)} tables beside their pages (optional)</h2>"
+               "<div class='ask'>Drawn at random. Each page beside the rows the database gives "
+               "back: headings blue, subtotals yellow, totals red; a total the rows do not "
+               "give shows the rows' sum beside it. The agent's verdict is under each "
+               "table's name.</div>")
+    for key in keys:
+        name = extract.sql_name(key)
+        n = db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone() else 0
+        st = dict(db.execute("SELECT status, count(*) FROM check_result WHERE table_key=? "
+                             "GROUP BY 1", (key,)))
+        sums = (f"{st.get('PASS', 0)} of {sum(st.values())} printed figures add up"
+                if st else "no printed figures to check")
+        pages = sample_pages(year, key)
+        out.append(f"<div class='item'><h2 style='border:0;margin-top:8px'>{html.escape(key)}</h2>"
+                   f"<p class='note'>Agent: <b>{'PASS' if action_of.get(key) == 'done' else html.escape(action_of.get(key, '?'))}</b>. "
+                   f"{n} rows; {sums}; pages shown: first, middle, last "
+                   f"({', '.join(map(str, pages))}).</p>")
+        out += table_part(db, year, key, pages, failing=False)
+        out.append("</div>")
+
     out.append(ANSWER_JS)
     path.write_text("\n".join(out), encoding="utf-8")
     print(f"wrote {path}")

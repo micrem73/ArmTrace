@@ -2345,7 +2345,8 @@ def parse(col_type, raw):
     if col_type in ("text", "code", "group", "carry", "block"):
         return raw, ("undecoded" if glyphs.undecoded(raw) else None)
     if col_type in ("amount", "number", "years"):
-        if raw in gra.DASHES:
+        # `€ -`: a dash under its currency sign, 0 (MAE N-P's closing lines; maintainer)
+        if raw in gra.DASHES or re.sub(r"^[€$£]\s*", "", raw) in gra.DASHES:
             return None, None
         value = gra.parse_number(raw)
         return value, (None if value is not None else "not a number")
