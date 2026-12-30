@@ -68,6 +68,8 @@ ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di a
 - Se la domanda riguarda un anno che non è nel database, dillo. Non andare di tua iniziativa
   a cercare il dato nei PDF delle relazioni, in altri file o nel web. Un anno passato si cita
   solo se lo contiene una tabella del database, dicendo da quale relazione viene.
+- Non usare quello che sai di tuo per scegliere o descrivere le imprese (sede, gruppo,
+  attività, prodotti): se le tabelle non lo dicono, di' che il dato manca.
 - Non aggiungere giudizi, cause o interpretazioni."""
 
 server = MCPServer("armtrace", instructions=INSTRUCTIONS)
