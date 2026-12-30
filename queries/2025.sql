@@ -134,9 +134,9 @@ LIMIT 15;
 
 
 -- 8. Chi incassa da quale paese
---    Le transazioni sulle esportazioni definitive (MEF II) per impresa e paese
---    utilizzatore: la relazione riassume i due separatamente (MEF AA1 per paese, AA2 per
---    impresa), non le coppie. Il paese è stampato solo sulla riga che apre
+--    Somma per impresa e paese le transazioni sulle esportazioni definitive (MEF II). La
+--    relazione dà i totali per paese (MEF AA1) e per impresa (MEF AA2), ma non dice quale
+--    impresa ha incassato da quale paese. Il paese è stampato solo sulla riga che apre
 --    l'autorizzazione: riga_autorizzazione lo porta alle righe che seguono.
 SELECT c.name AS impresa,
        coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese,
