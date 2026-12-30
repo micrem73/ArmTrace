@@ -1008,7 +1008,9 @@ Chosen on the review page (one choice per point, from the source pages and the f
 
 - **`guard.py stop` sends back an answer** that links report pages and states an amount that no
   armtrace query of the conversation returned, using the eval's own `unsupported`. The person's
-  own figures are not flagged. Once only: the second answer passes.
+  own figures are not flagged. Sent back up to 3 times (`SEND_BACKS`), link or no link; then the
+  person gets a warning on screen (maintainer: it must not pass the second time). The hook
+  runs after the answer is shown: it has it corrected, it cannot hide it.
 - **In Claude Code in this repository only**: an MCP server never sees the answer, so another
   client has the instructions and nothing else.
 - **Not caught**: counts and percentages (only amounts of money are read), an answer with no

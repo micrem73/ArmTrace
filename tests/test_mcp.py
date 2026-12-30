@@ -270,13 +270,15 @@ def test_a_figure_the_model_computed_makes_the_answer_wrong():
     assert eval_questions.verdict({"tipo": "assente", "atteso": ""}, "Non c'è.", ["5,00"]) == "SBAGLIATA"
 
 
-def transcript(tmp_path, *results, said="Quanto?"):
+def transcript(tmp_path, *results, said="Quanto?", sent_back=0):
     """A Claude Code transcript: the question, then one armtrace call per result."""
     lines = [{"type": "user", "message": {"content": said}}]
     for i, (tool, result) in enumerate(results):
         lines += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": str(i), "name": tool}]}},
                   {"type": "user", "message": {"content": [
                       {"type": "tool_result", "tool_use_id": str(i), "content": [{"type": "text", "text": result}]}]}}]
+    lines += [{"type": "user", "isMeta": True, "message": {"content":
+               "Stop hook feedback:\nImporti che nessuna query ha restituito: 1.749.670.218,83."}}] * sent_back
     path = tmp_path / "transcript.jsonl"
     path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
     return str(path)
@@ -296,6 +298,15 @@ def test_a_live_answer_with_a_figure_no_query_returned_is_sent_back(tmp_path, ca
     assert check(f"In tutto € 1.658.537.470,61 {link}", query) == 0
     assert check(f"In tutto € 1.749.670.218,83 {link}", query) == 2
     assert "1.749.670.218,83" in capsys.readouterr().err
+    # Still wrong the second time: sent back again, also with the link taken off.
+    assert check(f"In tutto € 1.749.670.218,83 {link}", query, sent_back=1) == 2
+    assert check("In tutto € 1.749.670.218,83", query, sent_back=1) == 2
+    assert guard.stop({"transcript_path": transcript(tmp_path, query, sent_back=1), "stop_hook_active": True,
+                       "last_assistant_message": "€ 1.749.670.218,83"}) == 2
+    capsys.readouterr()
+    # No endless loop: after that the person is told, on screen.
+    assert check(f"In tutto € 1.749.670.218,83 {link}", query, sent_back=guard.SEND_BACKS) == 0
+    assert "1.749.670.218,83" in json.loads(capsys.readouterr().out)["systemMessage"]
     # The person's own figure may be quoted back.
     assert check(f"Non sono € 5.000.000,00 {link}", query, said="Sono € 5.000.000,00?") == 0
     # Work on the code, with no query of the server, or no link to a report, is left alone.
