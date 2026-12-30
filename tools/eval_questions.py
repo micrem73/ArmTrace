@@ -11,16 +11,19 @@ project settings. A `valore` answer is ok when it states every expected value (f
 answer that does not state them is `leggi`: a person reads it. A figure that is right by
 this test can still be badly explained, so read a sample of the ok ones too.
 
-Also records whether the answer showed its SQL and linked an official page. Writes
+Also records whether the answer showed its SQL and linked an official page, and the amounts
+it states that no tool result holds (invented, or added up by the model): to read, not a failure. Writes
 Out/.work/<year>/eval-questions/results.tsv and each answer beside it. Exit 1 on a wrong
 answer or an error. Costs tokens: not part of `make check`. Run it after changing the
 server, descrizioni.tsv or the model.
 """
 import argparse
+import contextlib
 import csv
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -37,6 +40,10 @@ TIMEOUT = 600
 TOOLS = ",".join(f"mcp__armtrace__{t}" for t in ("cerca", "descrivi", "interroga"))
 NUMBER = re.compile(r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?|\d+(?:[.,]\d+)?)"
                     r"\s*(?:di\s+)?(miliard\w*|mld|mrd|milion\w*|mln|mio|mila)?", re.I)
+_FIGURE = r"\d+(?:[.,]\d+)*(?:\s*(?:di\s+)?(?:miliard\w*|mld|mrd|milion\w*|mln|mio)\b)?"
+# A figure is money when € stands before it, "€" or "euro" after it, or it is in millions.
+AMOUNT = re.compile(rf"(?<![\d.,])(?P<figure>{_FIGURE})", re.I)
+MONEY_AFTER = re.compile(r"\**\s*(?:di\s+)?(?:€|euro\b)", re.I)
 UNIT = {"mil": 1e6, "mln": 1e6, "mio": 1e6, "mld": 1e9, "mrd": 1e9}
 
 
@@ -64,6 +71,7 @@ def figures(text):
 
 def plain(text):
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    text = re.sub(r"(?<=[A-Za-z])\.", "", text)  # S.p.A. and SpA are one name
     return " ".join(text.lower().split())
 
 
@@ -81,6 +89,78 @@ def states(answer, value):
     return any(abs(got - want) <= slack for got in figures(prose(answer)))
 
 
+def returned(results):
+    """Every number the tools' results hold, as values or inside their printed text."""
+    found = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            x = list(x.values())
+        if isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, str):
+            found.extend(figures(x))
+        elif isinstance(x, (int, float)):
+            found.append(float(x))
+
+    for text in results:
+        try:
+            walk(json.loads(text))
+        except json.JSONDecodeError:
+            walk(text)
+    return [abs(x) for x in found]
+
+
+def unsupported(answer, results):
+    """The amounts of money the answer states that no tool result holds: invented, or
+    computed by the model (a sum it did itself). To 1 euro; 1 % when abbreviated."""
+    have = returned(results)
+    missing = []
+    text = prose(answer)
+    for found in AMOUNT.finditer(text):
+        said = found["figure"]
+        if not (re.search(r"[a-z]", said, re.I) or text[:found.start()].rstrip(" *").endswith("€")
+                or MONEY_AFTER.match(text, found.end())):
+            continue
+        (want,) = figures(said)
+        slack = want * 0.01 if re.search(r"[a-z]", said, re.I) else 1
+        if not any(abs(got - want) <= slack for got in have):
+            missing.append(said)
+    return missing
+
+
+def pages(db):
+    """{(volume url, pdf page): authority} of every extracted table's pages."""
+    found = {}
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        url = dict(con.execute("SELECT file, url FROM fonte"))
+        for table, key in con.execute("SELECT DISTINCT sql_table, table_key FROM column_def"):
+            for file, first, last in con.execute(
+                    f'SELECT source_file, min(pdf_page), max(pdf_page) FROM "{table}" GROUP BY 1'):
+                for page in range(first, last + 1):
+                    found[url[file], page] = key.split("/")[0]
+    return found
+
+
+def mixed_tables(answer, db):
+    """The authorities of each markdown table column that links to pages of more than one.
+    Amounts of different sources one under the other look like they add up; side by side,
+    a column each, is a comparison and is fine. Told by the page links; a cell citing
+    several sources is a reference and does not count."""
+    of, mixed = pages(db), []
+    for block in re.findall(r"(?:^[ \t]*\|.*(?:\n|$))+", answer, flags=re.M):
+        columns = {}
+        for line in block.splitlines():
+            for i, cell in enumerate(re.split(r"(?<!\\)\|", line.strip())):
+                cited = {of.get((url, int(page)))
+                         for url, page in re.findall(r"(https://[^\s)#]+\.pdf)#page=(\d+)", cell)} - {None}
+                if len(cited) == 1:
+                    columns.setdefault(i, set()).update(cited)
+        mixed += [sorted(c) for c in columns.values() if len(c) > 1]
+    return mixed
+
+
 def score(question, answer):
     if not answer.strip():
         return "errore"
@@ -93,18 +173,35 @@ def score(question, answer):
 def ask(question, config, cwd, model):
     cmd = ["claude", "-p", question["domanda"], "--mcp-config", str(config),
            "--strict-mcp-config", "--tools", "", "--allowedTools", TOOLS,
-           "--setting-sources", "", "--output-format", "json"]
+           "--setting-sources", "", "--output-format", "stream-json", "--verbose"]
     if model:
         cmd += ["--model", model]
     try:
         done = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT)
-        info = json.loads(done.stdout)
-    except (subprocess.TimeoutExpired, json.JSONDecodeError) as e:
-        return "", 0, type(e).__name__
+        events = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+        info = next(e for e in events if e.get("type") == "result")
+    except (subprocess.TimeoutExpired, json.JSONDecodeError, StopIteration) as e:
+        return "", [], 0, type(e).__name__
     text = info.get("result") or ""
     if info.get("is_error"):
-        return "", 0, text
-    return text, info.get("total_cost_usd", 0), ""
+        return "", [], 0, text
+    return text, tool_results(events), info.get("total_cost_usd", 0), ""
+
+
+def tool_results(events):
+    """The text of each tool result in the run."""
+    found = []
+    for event in events:
+        content = (event.get("message") or {}).get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") != "tool_result":
+                continue
+            inner = block.get("content")
+            if isinstance(inner, str):
+                found.append(inner)
+            else:
+                found += [x["text"] for x in inner or [] if x.get("type") == "text"]
+    return found
 
 
 def main():
@@ -133,17 +230,23 @@ def main():
             "args": [str(ROOT / "mcp_server" / "armtrace_mcp.py"), str(db)]}}}))
         with ThreadPoolExecutor(args.jobs) as pool:
             answers = pool.map(lambda q: ask(q, config, work, args.model), asked)
-            for q, (answer, cost, error) in zip(asked, answers):
+            for q, (answer, results_seen, cost, error) in zip(asked, answers):
+                missing = unsupported(answer, results_seen)
                 row = {"id": q["id"], "tipo": q["tipo"], "esito": score(q, answer),
                        "sql": "si" if re.search(r"\bselect\b", answer, re.I) else "no",
                        "fonte": "si" if "documenti.camera.it" in answer else "no",
-                       "costo": round(cost, 3)}
+                       "costo": round(cost, 3), "importi_non_trovati": "; ".join(missing),
+                       "tabelle_miste": "; ".join("+".join(t) for t in mixed_tables(answer, db))}
                 results.append(row)
                 (out / f"{q['id']}.md").write_text(
                     f"# {q['domanda']}\n\nAtteso: {q['atteso']}\nNota: {q['nota']}\n\n"
-                    f"{answer or error}\n", encoding="utf-8")
+                    f"{answer or error}\n"
+                    + (f"\nImporti in nessun risultato: {'; '.join(missing)}\n" if missing else ""),
+                    encoding="utf-8")
                 print(f"  {row['esito']:<9} {row['id']:<26} sql {row['sql']}, fonte {row['fonte']}"
-                      f"  {error}", flush=True)
+                      f"  {error}"
+                      + (f"  importi non trovati: {row['importi_non_trovati']}" if missing else ""),
+                      flush=True)
     with open(out / "results.tsv", "w", encoding="utf-8", newline="") as f:
         f.write(f"# model {args.model or 'default'}\n")
         writer = csv.DictWriter(f, fieldnames=list(results[0]), delimiter="\t", lineterminator="\n")
@@ -154,6 +257,9 @@ def main():
           f"su {len(results)}; SQL mostrato in {sum(r['sql'] == 'si' for r in results)}, fonte in "
           f"{sum(r['fonte'] == 'si' for r in results)}; ${sum(r['costo'] for r in results):.2f} "
           f"-> {out / 'results.tsv'}")
+    print(f"risposte con importi che nessuna query ha dato: "
+          f"{sum(bool(r['importi_non_trovati']) for r in results)}; con tabelle che mescolano le "
+          f"fonti: {sum(bool(r['tabelle_miste']) for r in results)}")
     return 1 if n["SBAGLIATA"] or n["errore"] else 0
 
 

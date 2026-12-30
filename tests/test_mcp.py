@@ -1,5 +1,6 @@
 """The MCP server on the database in the repo: refusals, warnings, sources (specs.md M2-M6)."""
 import asyncio
+import re
 import sqlite3
 import time
 
@@ -101,6 +102,37 @@ def test_rows_link_to_their_page_and_sums_to_their_tables():
     assert (source["codice"], source["anno"], source["pagine_pdf"][0]) == ("MAE/B1", 2025, 675)
 
 
+def test_every_row_carries_a_link_however_the_query_is_written():
+    # The page without the file, as in a GROUP BY: one volume read, so the page is exact.
+    got = srv.interroga("SELECT id_ditta, min(t.pdf_page) AS pdf_page FROM mef_ii t "
+                        "WHERE id_ditta IN (20, 26) GROUP BY 1")
+    assert [r["pagina_url"].rsplit("/", 2)[1:] for r in got["righe"]] == [
+        ["004v02_RS", f"INTERO_COM.pdf#page={r['pdf_page']}"] for r in got["righe"]]
+    # No page at all: the row links to the start of its table, and says that is what it is.
+    (row,) = srv.interroga("SELECT sum(valore_euro) AS v FROM mae_b1")["righe"]
+    assert row["tabella_url"].endswith("004v01_RS/INTERO_COM.pdf#page=675")
+    assert "pagina_url" not in row
+    # Two tables: a row links to both.
+    (row,) = srv.interroga("SELECT (SELECT count(*) FROM mae_b1) AS a, "
+                           "(SELECT count(*) FROM mef_ii) AS b")["righe"]
+    assert [u.rsplit("=", 1)[1] for u in row["tabella_url"].split(" ")] == ["675", "393"]
+
+
+def test_a_company_list_is_opened_with_json_each():
+    got = srv.interroga("SELECT programma FROM difesa_4, json_each(id_ditte) j WHERE j.value = 103")
+    assert [r["programma"] for r in got["righe"]] == ["JSF"]
+
+
+def test_each_source_says_which_of_the_separate_tables_it_goes_in():
+    got = srv.interroga("SELECT (SELECT count(*) FROM mae_a2), (SELECT count(*) FROM dog_a1c2_m1), "
+                        "(SELECT count(*) FROM mef_aa2), (SELECT count(*) FROM difesa_4)")
+    assert {s["codice"]: s["sezione"] for s in got["fonti"]} == {
+        "MAE/A2": "Autorizzazioni (MAE)", "DOG/A1C2/M1": "Operazioni doganali (Dogane)",
+        "MEF/AA2": "Flussi finanziari (MEF)", "DIFESA/4": "Programmi e registro (Difesa)"}
+    for name in ("autorizzato", "esportato", "pagato", "stessa colonna"):
+        assert name in srv.INSTRUCTIONS
+
+
 def test_columns_of_one_name_both_survive():
     got = srv.interroga("SELECT a.name, b.name FROM company a, bank b LIMIT 1")
     assert list(got["righe"][0]) == ["name", "name#2"]
@@ -143,7 +175,8 @@ def test_a_client_sees_three_read_only_tools():
     tools, good, bad = asyncio.run(talk())
     assert {t.name for t in tools} == {"cerca", "descrivi", "interroga"}
     assert all(t.annotations.read_only_hint for t in tools)
-    assert good.structured_content["righe"] == [{"n": 88}]
+    (row,) = good.structured_content["righe"]
+    assert row["n"] == 88 and row["tabella_url"].endswith("#page=675")
     assert bad.is_error and "query rifiutata" in bad.content[0].text
 
 
@@ -166,6 +199,98 @@ def test_questions_have_the_answers_they_state(database):
     ("Le licenze sono 2.570", "2576", False),
     ("il 54,1%", "54.1", True),
     ("Il Kuwait è primo", "KUWAIT", True),
+    ("È UniCredit S.p.A.", "UNICREDIT SPA", True),
 ])
 def test_eval_reads_italian_figures(answer, value, ok):
     assert eval_questions.states(answer, value) is ok
+
+
+def test_amounts_no_query_returned_are_listed():
+    results = ['{"righe": [{"a": 1658537470.61, "b": 91132748.22, "raw": "1.170.910.758,64"}]}']
+    said = ("UniCredit: € 1.658.537.470,61, circa 1,66 miliardi; accessori 91.132.748,22 euro. "
+            "Stampato € 1.170.910.758,64. Nel 2025, 12 banche. `SELECT 5000000 AS euro`")
+    assert eval_questions.unsupported(said, results) == []
+    added = "In tutto € 1.749.670.218,83, cioè 1,75 miliardi di euro."
+    assert eval_questions.unsupported(added, results) == ["1.749.670.218,83", "1,75 miliardi"]
+
+
+# What descrizioni.tsv states, checked on the data: a description that names what is not
+# there, or a rule the rows stop obeying (a new year), fails here.
+
+def rows(database, sql):
+    with sqlite3.connect(database) as db:
+        return db.execute(sql).fetchall()
+
+
+def test_descriptions_name_only_what_exists(database):
+    columns = {t: {c[1] for c in rows(database, f'PRAGMA table_info("{t}")')}
+               for (t,) in rows(database, "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
+    wrong = []
+    for table, about in srv.descriptions().items():
+        text = " ".join(about.values())
+        named = [table] + [t for t in columns if re.search(rf"\b{t}\b", text)]
+        known = set(columns).union({"json_each"}, *(columns[t] for t in named))
+        wrong += [(table, w) for w in re.findall(r"\b[a-z0-9]+(?:_[a-z0-9]+)+\b", text) if w not in known]
+        for value in re.findall(r"(?<!\w)'([^']+)'(?!\w)", text):
+            held = [c for c in ("causale", "movimentazioni") if c in columns[table]
+                    and rows(database, f"SELECT 1 FROM {table} WHERE {c} = '{value}' LIMIT 1")]
+            if not held:
+                wrong.append((table, value))
+    assert wrong == []
+
+
+def test_movement_codes_and_the_printed_export_totals(database):
+    codes = set()
+    # Tabella 1 of the 2025 report: global project, global transfer, general authorisations.
+    for table, printed in (("mae_n2", 955027110.40), ("mae_o2", 418535452.49), ("mae_p2", 69601498.30)):
+        codes |= {m for (m,) in rows(database, f"SELECT movimentazioni FROM {table}") if m}
+        ((got,),) = rows(database, f"SELECT sum(valore_in_euro) FROM {table} "
+                                   "WHERE year = 2025 AND movimentazioni = 'EX'")
+        assert abs(got - printed) < 0.05, table
+    assert codes == {"EX", "IM", "TE", "TI", "RE", "RI"}
+
+
+def test_accessory_amounts_are_every_other_causale(database):
+    ((main, other),) = rows(database, "SELECT sum(totale) FILTER (WHERE causale = 'Importo Transazione'), "
+                                      "sum(totale) FILTER (WHERE causale <> 'Importo Transazione') FROM mef_ii")
+    for table in ("mef_aa", "mef_aa1", "mef_aa2"):
+        ((paid, accessory),) = rows(database, "SELECT sum(importi_segnalati), "
+                                              f"sum(importi_accessori_segnalati) FROM {table}")
+        assert abs(paid - main) < 1 and abs(accessory - other) < 1, table
+    assert rows(database, "SELECT 1 FROM mef_ue WHERE causale = 'Importo Transazione'") == []
+
+
+def test_what_is_printed_on_which_row(database):
+    opening = "row_ord = riga_autorizzazione"
+    for table, only_opening, every in (("mef_ii", ("utilizzatore_finale", "numero_autorizzazione"), "ditta"),
+                                       ("mef_gg", ("numero_autorizzazione",), "utilizzatore_finale")):
+        for column in only_opening:
+            assert rows(database, f"SELECT count(*) FROM {table} WHERE {column} IS NOT NULL "
+                                  f"AND NOT ({opening})") == [(0,)], (table, column)
+        assert rows(database, f"SELECT count(*) FROM {table} WHERE {every} IS NULL") == [(0,)], table
+    # In mef_gg the company is on the row that opens an authorisation and where it changes.
+    assert rows(database, f"SELECT count(*) FROM mef_gg WHERE ditta IS NULL AND {opening}") == [(0,)]
+    assert rows(database, "SELECT count(*) FROM mef_gg WHERE ditta IS NULL")[0][0] > 0
+    assert rows(database, "SELECT count(*) FROM mae_a1 WHERE riga_importo > row_ord") == [(0,)]
+    assert (rows(database, "SELECT sum(autorizzazioni), round(sum(valore_euro)) FROM mae_b4")
+            == rows(database, "SELECT sum(autorizzazioni), round(sum(valore_euro)) FROM mae_b1"))
+
+
+def test_a_column_that_mixes_sources_is_found_by_its_links(database):
+    base = "https://documenti.camera.it/_dati/leg19/lavori/documentiparlamentari/IndiceETesti/067/"
+    mae = f"[€ 87.318]({base}004v01_RS/INTERO_COM.pdf#page=610)"
+    dog = f"[€ 3.809.294]({base}004v02_RS/INTERO_COM.pdf#page=864)"
+    mef = f"[€ 1.625.657]({base}004v02_RS/INTERO_COM.pdf#page=277)"
+    head = "| Voce | Importo |\n|---|---:|\n"
+    # One amount under the other, from different sources: they look like they add up.
+    stacked = f"{head}| licenze | {mae} |\n| dogana | {dog} |\n| banche | {mef} |\n"
+    assert eval_questions.mixed_tables(stacked, database) == [["DOG", "MAE", "MEF"]]
+    # Side by side, a column each: what a comparison of the same licence needs.
+    beside = ("| Impresa | Autorizzato (MAE) | Esportato (Dogane) | Pagato (MEF) |\n|---|---|---|---|\n"
+              f"| Moog | {mae} | {dog} | {mef} |\n| Altra \\| S.p.A. | {mae} | {dog} | {mef} |\n")
+    assert eval_questions.mixed_tables(beside, database) == []
+    # A cell that cites several sources is a reference, not an amount of one of them.
+    assert eval_questions.mixed_tables(f"{head}| tre fonti | {mae} {dog} |\n| altre | {mef} {dog} |\n",
+                                       database) == []
+    # Outside a table, or with no link to a report page, nothing to say.
+    assert eval_questions.mixed_tables(f"MAE {base} e MEF.\n| MAE/A2 |\n| MEF/AA2 |\n", database) == []

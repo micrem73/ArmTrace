@@ -40,6 +40,9 @@ ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
            sqlite3.SQLITE_RECURSIVE}
 REFUSED_FUNCTIONS = {"load_extension", "zeroblob", "randomblob"}
 SUMS = {"sum", "total", "avg"}
+# Who reports the figures, so which of an answer's separate tables they go in.
+SECTIONS = {"MAE": "Autorizzazioni (MAE)", "DOG": "Operazioni doganali (Dogane)",
+            "MEF": "Flussi finanziari (MEF)", "DIFESA": "Programmi e registro (Difesa)"}
 COUNTRY = re.compile(r"paese|nazione|utilizzatore_finale")
 SIMILAR = 0.74  # irak / iraq is 0.75
 
@@ -50,6 +53,13 @@ ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di a
 - Autorizzato (MAE), esportato (Dogane) e pagato (MEF) sono misure diverse: non sommarle,
   e di' quale hai usato. Se la domanda è ambigua, chiedi o mostra le misure separate.
 - In ogni risposta mostra: anno, tabella, SQL, collegamento alla pagina, avvisi ricevuti.
+- In una tabella di risultati ogni riga ha il suo collegamento (pagina_url), non il solo
+  numero di pagina. Se le righe hanno solo tabella_url, riesegui con source_file e pdf_page.
+- Mai importi di fonti diverse (`sezione` in fonti) nella stessa colonna: autorizzato
+  (MAE), esportato (Dogane) e pagato (MEF) uno sotto l'altro sembrano sommabili e ingannano.
+  Per confrontare la stessa licenza, impresa o paese affiancali: una riga, una colonna per
+  fonte, con la fonte nell'intestazione e il collegamento nella cella dell'importo. Se non
+  c'è un confronto, fai tabelle distinte. Le importazioni sono dette tali.
 - Non aggiungere giudizi, cause o interpretazioni."""
 
 server = MCPServer("armtrace", instructions=INSTRUCTIONS)
@@ -222,6 +232,9 @@ def run(sql):
             db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_BYTES)
         stop = time.monotonic() + MAX_SECONDS
         db.set_progress_handler(lambda: time.monotonic() > stop, 10_000)
+        # json_each declares its virtual table the first time a connection uses it, which
+        # the authorizer would refuse as a write to the schema: do it before.
+        db.execute("SELECT 1 FROM json_each('[]'), json_tree('[]')")
         db.set_authorizer(authorize)
         try:
             cursor = db.execute(sql)
@@ -236,27 +249,40 @@ def run(sql):
                 read, functions)
 
 
+def link(got, sources, url):
+    """A link on every row that comes from a report table: `pagina_url`, its own page, when
+    the row tells the page (and the volume, or only one volume was read); otherwise
+    `tabella_url`, where each table read begins."""
+    volumes = {s["url"].split("#")[0] for s in sources}
+    for r in got:
+        volume = url.get(r.get("source_file")) or (min(volumes) if len(volumes) == 1 else None)
+        if volume and r.get("pdf_page"):
+            r["pagina_url"] = f"{volume}#page={r['pdf_page']}"
+        elif sources:
+            r["tabella_url"] = " ".join(s["url"] for s in sources)
+
+
 @server.tool(annotations=READ_ONLY)
 def interroga(sql: str) -> dict[str, Any]:
     """Esegue una sola SELECT (SQLite). Restituisce righe, SQL eseguito, fonti, avvisi e il
-    collegamento per rieseguirla nell'esploratore. Se le righe non sono aggregate includi
-    source_file e pdf_page, per avere il collegamento alla pagina di ognuna."""
+    collegamento per rieseguirla nell'esploratore. Includi sempre source_file e pdf_page
+    (nelle righe aggregate: min(...)), per avere il collegamento alla pagina di ogni riga."""
     got, truncated, read, functions = run(sql)
     with connect() as db:
         url = {r["file"]: r["url"] for r in rows(db, "SELECT file, url FROM fonte")}
-        for r in got:
-            if r.get("source_file") in url and r.get("pdf_page"):
-                r["pagina_url"] = f"{url[r['source_file']]}#page={r['pdf_page']}"
         known, sources = tables(db), []
         for table in sorted({t for t, _ in read} & set(known)):
             for r in rows(db, f'SELECT year, source_file, min(pdf_page) AS da, max(pdf_page) AS a '
                               f'FROM "{table}" GROUP BY 1, 2'):
                 sources.append({"tabella": table, "codice": known[table]["codice"],
+                                "sezione": SECTIONS[known[table]["codice"].split("/")[0]],
                                 "anno": r["year"], "titolo": known[table]["titolo"],
                                 "pagine_pdf": [r["da"], r["a"]],
                                 "url": f"{url[r['source_file']]}#page={r['da']}"})
         notes = warnings(db, sql, read, functions)
-    if all(v is None for r in got for v in r.values()):
+    empty = all(v is None for r in got for v in r.values())  # before the links are added
+    link(got, sources, url)
+    if empty:
         notes.insert(0, "nessun dato: il nome può essere scritto in altro modo; controlla con "
                         "`cerca` prima di dire che non c'è")
     if truncated:
