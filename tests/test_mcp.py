@@ -200,6 +200,9 @@ def test_questions_have_the_answers_they_state(database):
     ("il 54,1%", "54.1", True),
     ("Il Kuwait è primo", "KUWAIT", True),
     ("È UniCredit S.p.A.", "UNICREDIT SPA", True),
+    ("Il saldo è -€ 349.516,62", "-349516.62", True),
+    ("Un saldo negativo di 349.516,62 euro", "-349516.62", True),
+    ("Ha incassato € 349.516,62 (2024-2025)", "-349516.62", False),
 ])
 def test_eval_reads_italian_figures(answer, value, ok):
     assert eval_questions.states(answer, value) is ok

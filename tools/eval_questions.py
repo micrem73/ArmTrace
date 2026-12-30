@@ -43,6 +43,7 @@ NUMBER = re.compile(r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3}){2,}(?:\.\d
 _FIGURE = r"\d+(?:[.,]\d+)*(?:\s*(?:di\s+)?(?:miliard\w*|mld|mrd|milion\w*|mln|mio)\b)?"
 # A figure is money when € stands before it, "€" or "euro" after it, or it is in millions.
 AMOUNT = re.compile(rf"(?<![\d.,])(?P<figure>{_FIGURE})", re.I)
+MINUS = re.compile(r"(?<![\w])[-−]\s*\**\s*(?:€\s*)?\d|negativ|\bmeno\s+(?:€\s*)?\d", re.I)
 MONEY_AFTER = re.compile(r"\**\s*(?:di\s+)?(?:€|euro\b)", re.I)
 UNIT = {"mil": 1e6, "mln": 1e6, "mio": 1e6, "mld": 1e9, "mrd": 1e9}
 
@@ -85,7 +86,10 @@ def states(answer, value):
         want = float(value)
     except ValueError:
         return plain(value) in plain(prose(answer))
-    slack = 0 if want == int(want) and want < 10_000 else abs(want) * 0.01
+    if want < 0 and not MINUS.search(prose(answer)):
+        return False  # figures() reads no sign: a loss must be said to be one
+    want = abs(want)
+    slack = 0 if want == int(want) and want < 10_000 else want * 0.01
     return any(abs(got - want) <= slack for got in figures(prose(answer)))
 
 
