@@ -252,9 +252,11 @@ function viewTabelle(tutte) {
   show(
     el("h1", {}, "Tabelle delle relazioni"),
     el("p", { class: "lead" },
-      `${n.done} delle ${n.tot} tabelle trovate nelle relazioni sono già lette riga per riga: aprile per ` +
-      "filtrarle, ordinarle, scaricarle e risalire alla pagina di ogni riga."),
-    el("p", {}, el("label", {},
+      (n.done === n.tot
+        ? `${n.tot} tabelle delle relazioni, lette riga per riga`
+        : `${n.done} delle ${n.tot} tabelle trovate nelle relazioni sono già lette riga per riga`) +
+      ": aprile per filtrarle, ordinarle, scaricarle e risalire alla pagina di ogni riga."),
+    n.done < n.tot && el("p", {}, el("label", {},
       el("input", { type: "checkbox", checked: !tutte,
         onchange: e => { location.hash = e.target.checked ? "#tabelle" : "#tabelle/tutte"; } }),
       " solo le tabelle già estratte")),

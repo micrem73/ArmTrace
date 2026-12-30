@@ -977,3 +977,11 @@ Chosen on the review page (one choice per point, from the source pages and the f
   their authorisation (`riga_autorizzazione`; 2,2 of 6 billion would have none);
   "outside EU/NATO" is B4's own area plus the United States and Canada by name; the Dogane
   area codes 1-3 are not used, the report prints no legend for them.
+
+## 2026-12-30 Explorer: charts are not listed
+
+- **The five charts** (`none` in `columns.tsv`) are left out of the site's `catalogo`
+  (maintainer, 2026-12-30: listed without rows, the site looked incomplete). The pipeline's
+  `tablesindex` keeps them.
+- **With every listed table read**, the Tabelle view drops the "solo le tabelle già estratte"
+  switch and the "N delle M" wording; both come back for a year partly imported.

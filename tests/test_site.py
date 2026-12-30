@@ -58,6 +58,13 @@ def test_rows_catalogue_and_sources(tmp_path):
     assert db.execute("SELECT url FROM fonte").fetchall() == [(URL,)]
 
 
+def test_charts_are_not_listed(tmp_path):
+    """A table the maintainer chose not to import (a chart) would show as a gap."""
+    make_year(tmp_path, 2025, listed=("MAE/A1", "MEF/GF"))
+    db = sqlite3.connect(build_site.build(tmp_path, tmp_path / "site")[0])
+    assert db.execute("SELECT key FROM catalogo").fetchall() == [("MAE/A1",)]
+
+
 def test_same_input_same_bytes(tmp_path):
     make_year(tmp_path, 2025)
     digests = {hashlib.sha256(build_site.build(tmp_path, tmp_path / out)[0].read_bytes()

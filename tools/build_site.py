@@ -13,7 +13,8 @@ Reads, never writes, what the pipeline published under <root>/Out/:
 
     site/                 a copy of web/, files addressed by content (stamp)
     site/armtrace.sqlite  the rows of every year, plus
-        catalogo          one row per table found, with the SQL table holding it
+        catalogo          one row per table found, with the SQL table holding it;
+                          the charts, never imported, are left out
         fonte             one row per source volume: official URL, SHA-256
         esempio           the example questions the SQL view lists (queries/<year>.sql:
                           `-- N. Titolo`, its text in the comment lines below, the
@@ -35,7 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from lib import views  # noqa: E402
+from lib import extract, views  # noqa: E402
 from lib.layout import index_sqlite, out_dir  # noqa: E402
 
 WEB = ROOT / "web"
@@ -132,6 +133,7 @@ def copy_rows(dst, year, path):
 def add_catalogue(dst, root, years):
     held = dict(dst.execute(
         "SELECT DISTINCT year || '|' || table_key, sql_table FROM column_def"))
+    charts = extract.not_imported()
     for year in years:
         path = index_sqlite(year, root)
         if not path.exists():
@@ -142,7 +144,8 @@ def add_catalogue(dst, root, years):
                 " check_verdict, notes FROM tables ORDER BY key").fetchall()
         dst.executemany(
             "INSERT INTO catalogo VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            [(int(r[0]), *r[1:], held.get(f"{int(r[0])}|{r[1]}")) for r in rows])
+            [(int(r[0]), *r[1:], held.get(f"{int(r[0])}|{r[1]}")) for r in rows
+             if r[1] not in charts])
     missing = set(held) - {f"{y}|{k}" for y, k in dst.execute(
         "SELECT year, key FROM catalogo")}
     if missing:

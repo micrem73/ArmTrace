@@ -8,7 +8,7 @@ questions in SQL (the SQL tab has ready-made ones). Everything runs in your brow
 
 ## What is in it
 
-- **2025**: all 156 tables of the report, 151 imported as rows (the other 5 are charts),
+- **2025**: all 156 tables of the report, 151 imported as rows (the other 5 are charts, not listed in the explorer),
   checked against their printed totals.
 - **2021–2024**: every table found and cut into its own PDF; not yet imported as rows.
 - The register of companies (Difesa, Annesso 2) for 1995–2025 is being rebuilt on the
