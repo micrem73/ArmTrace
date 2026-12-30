@@ -40,6 +40,9 @@ Shared tables:
     table_note     notes printed under a table
     company        ArmTrace's id and name of each company a table of the year names
                    (its `id_ditta`: `lib/companies.py`)
+    country        ArmTrace's id and name of each nation a table of the year names
+                   (its `id_nazione`, `id_nazioni`: `lib/countries.py`), and in
+    country_name   every printed spelling of each; only where a nation is named
     bank           the same for each bank a MEF table names (`id_banca`: `lib/banks.py`)
     extract_issue  what could not be read with confidence, with its reason
     check_result   every printed figure against the facts (D7): the table
@@ -60,7 +63,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import banks, companies, extract, layout, source, views  # noqa: E402
+from lib import banks, companies, countries, extract, layout, source, views  # noqa: E402
 
 SQL_TYPE = {"text": "TEXT", "code": "TEXT", "group": "TEXT", "carry": "TEXT", "date": "TEXT",
             "amount": "DECIMAL", "number": "DECIMAL"}
@@ -86,8 +89,9 @@ CREATE TABLE company (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE bank (id INTEGER PRIMARY KEY, name TEXT);
 """
 SHARED_TABLES = {"source_file", "column_def", "printed_figure", "view_def", "table_note",
-                 "extract_issue", "check_result", "company", "bank"}
-YEAR_WIDE = {"source_file", "company", "bank"}     # not per table: `finish` writes them
+                 "extract_issue", "check_result", "company", "bank", "country", "country_name"}
+# not per table: `finish` writes them
+YEAR_WIDE = {"source_file", "company", "bank", "country", "country_name"}
 
 
 def columns_of(spec):
@@ -120,6 +124,9 @@ def columns_of(spec):
     if spec.company:
         out.append((spec.company.key, "link"))
     out += [(c.key, "companies") for c in spec.company_lists]
+    if spec.country:
+        out.append((spec.country.key, "link"))
+    out += [(c.key, "countries") for c in spec.country_lists]
     return out
 
 
@@ -143,6 +150,19 @@ def records(year, result, spec):
     rows, issues = [], []
     ids, unknown = companies.load()[1], set()
     bank_ids = banks.load()[1]
+    nations, nameless, nation_of = countries.load()[1], set(), {}      # row_ord -> id
+
+    def nation(name, col, page):
+        """The ids `country-names.tsv` gives a printed name (none for id 0)."""
+        if name not in nations:
+            if name not in nameless:
+                nameless.add(name)
+                issues.append((page, "country", f"{col} {name!r}: no id in "
+                               "lib/data/country-names.tsv"))
+            return [None]
+        ids_ = nations[name]
+        return list(ids_) if isinstance(ids_, tuple) else [ids_] if ids_ else []
+
     corrected = {(r["col"], r["printed"]): r["corrected"] for r in extract._rows("corrections.tsv")
                  if r["table"] == spec.table}
     by_key = {c.key: c for c in spec.columns}
@@ -204,6 +224,19 @@ def records(year, result, spec):
                     unknown.add(values[col.of])
                     issues.append((r["pdf_page"], "bank", f"{col.of} {values[col.of]!r}: no id "
                                    "in lib/data/bank-names.tsv"))
+        if spec.country:
+            col = spec.country
+            name = values.get(col.of)
+            found = nation(name, col.of, r["pdf_page"]) if name else []
+            values[col.key] = found[0] if found else None
+            if not name and col.from_unit:      # the nation of the row opening its unit
+                opener = r.get("units", {}).get(col.from_unit, r.get("unit"))
+                values[col.key] = nation_of.get(opener)
+            nation_of[r["row_ord"]] = values[col.key]
+        for col in spec.country_lists:
+            found = [i for n in countries.split_list(values.get(col.of))
+                     for i in nation(n, col.of, r["pdf_page"])]
+            values[col.key] = json.dumps(found) if found else None
         for col in spec.company_lists:
             # The companies a cell lists (Difesa 4): their ids, in printed order,
             # null where a name has none yet (`lib/companies.split_list`).
@@ -424,6 +457,33 @@ def merge(db, year, part):
     db.execute("DETACH DATABASE part")
 
 
+def add_countries(db):
+    """`country` and `country_name`: the nations the year's tables name, each with
+    every spelling known for it (lib/countries.py). No nation, no tables: the dump
+    of a table naming none, which its verdict is tied to, is as without them."""
+    used = set()
+    for key, spec in extract.specs().items():
+        name = extract.sql_name(key)
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone():
+            continue
+        if spec.country:
+            used |= {i for (i,) in db.execute(
+                f"SELECT DISTINCT {spec.country.key} FROM {name}") if i}
+        for col in spec.country_lists:
+            for (ids,) in db.execute(f"SELECT {col.key} FROM {name} WHERE {col.key} IS NOT NULL"):
+                used |= {i for i in json.loads(ids) if i}
+    db.execute("DROP TABLE IF EXISTS country")
+    db.execute("DROP TABLE IF EXISTS country_name")
+    if not used:
+        return
+    named, spellings = countries.load()
+    db.execute("CREATE TABLE country (id INTEGER PRIMARY KEY, name TEXT)")
+    db.execute("CREATE TABLE country_name (name TEXT, id INTEGER, PRIMARY KEY (name, id))")
+    db.executemany("INSERT INTO country VALUES (?,?)", [(i, named[i]) for i in sorted(used)])
+    db.executemany("INSERT INTO country_name VALUES (?,?)", sorted(
+        (s, i) for s, i in spellings.items() if isinstance(i, int) and i in used))
+
+
 def finish(db, year, out_dir):
     """Record the source files of every table in `db`, write the dump."""
     files = {}
@@ -446,6 +506,7 @@ def finish(db, year, out_dir):
         for col in spec.company_lists:
             for (ids,) in db.execute(f"SELECT {col.key} FROM {name} WHERE {col.key} IS NOT NULL"):
                 used |= {i for i in json.loads(ids) if i}
+    add_countries(db)
     views.add_register(db)
     db.execute("DELETE FROM company")
     db.executemany("INSERT INTO company VALUES (?,?)", [(i, named[i]) for i in sorted(used)])

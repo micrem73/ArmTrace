@@ -100,6 +100,12 @@
 #   its Ammontare). `unless <col>`: a row where <col> is printed adds nothing (MAE A1:
 #   a line with a customs value is not in the EURO subtotal; inferred from the subtotals,
 #   and every one of the 159 matches it, to the cent or within conversion rounding).
+#   country  not printed: ArmTrace's id of the nation named in the column the sum field
+#           gives (`lib/countries.py`; names: lib/data/country-names.tsv), NULL for a
+#           group (`PAESI NATO`) and, with an issue, for a name with no line. A second
+#           word names a unit column: a row printing no nation takes the one of the row
+#           that opens its unit (MEF EE, B7; maintainer, 2026-12-30)
+#   countries  the same for a cell listing several (Difesa 4): a JSON list in printed order
 table	col	type	labels	sum
 MAE/A1	operatore	group
 MAE/A1	valuta	text	Valuta
@@ -121,6 +127,7 @@ MEF/EE	causale	text	Causale
 MEF/EE	importi_segnalati	amount	Importi Segnalati|Importo Segnalazioni	sum
 MEF/EE	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Acc. Segnalati	sum
 MEF/EE	riga_autorizzazione	unit		numero_autorizzazione
+MEF/EE	id_nazione	country		utilizzatore_finale riga_autorizzazione
 DIFESA/4	nr	code	NR.
 DIFESA/4	programma	text	PROGRAMMA
 DIFESA/4	tipologia	text	TIPOLOGIA
@@ -148,6 +155,7 @@ MEF/II	causale	text	Causale
 MEF/II	totale	amount	Totale	sum
 MEF/II	id_ditta	company		ditta
 MEF/II	riga_autorizzazione	unit		numero_autorizzazione
+MEF/II	id_nazione	country		utilizzatore_finale riga_autorizzazione
 DOG/A1C2/M	denominazione_operatore	text	Denominazione operatore
 DOG/A1C2/M	codice_valuta	text	Codice valuta
 DOG/A1C2/M	ammontare_in_valuta	amount	Ammontare in valuta
@@ -167,6 +175,7 @@ MAE/T10	paese	text	Paese
 MAE/T10	n	years	N.	sum
 MAE/T10	valore_euro	years	Valore in €	sum
 MAE/T10	percentuale	years	%	
+MAE/T10	id_nazione	country		paese
 MAE/T11	programma_accordo_intergovernativo	text	Programma/accordo intergovernativo	
 MAE/T11	n_aut	years	N. aut.	sum
 MAE/T11	valore_euro	years	Valore in €	sum
@@ -183,6 +192,7 @@ MAE/T20	pos	years	Pos.
 MAE/T20	valore_euro	years	Valore in €	sum
 MAE/T20	percentuale	years	%	
 MAE/T20	n_aut	years	N. Aut.	sum
+MAE/T20	id_nazione	country		paese_di_provenienza
 DIFESA/A2C6/3B	n_ord	code	N° Ord.	
 DIFESA/A2C6/3B	rif_istanza	code	Rif. Istanza	
 DIFESA/A2C6/3B	importo_autorizzato	amount	Importo autorizzato	once
@@ -193,21 +203,26 @@ MAE/B4	area_geografica	group	Area Geografica
 MAE/B4	paese_di_destinazione	text	Paese di destinazione	
 MAE/B4	autorizzazioni	number	Autorizzazioni	sum
 MAE/B4	valore_euro	amount	Valore (EURO)	sum
+MAE/B4	id_nazione	country		paese_di_destinazione
 MAE/D	area_geografica	group	Area Geografica	
 MAE/D	paese_di_destinazione	text	Paese di destinazione	
 MAE/D	autorizzazioni	number	Autorizzazioni	sum
 MAE/D	valore_euro	amount	Valore (EURO)	sum
+MAE/D	id_nazione	country		paese_di_destinazione
 MAE/G1	paese_di_provenienza	text	Paese di provenienza	
 MAE/G1	autorizzazioni	number	Autorizzazioni	sum
 MAE/G1	valore_euro	amount	Valore (EURO)	sum
+MAE/G1	id_nazione	country		paese_di_provenienza
 MAE/G2	area_geografica	group	Area Geografica	
 MAE/G2	paese_di_provenienza	text	Paese di provenienza	
 MAE/G2	autorizzazioni	number	Autorizzazioni	sum
 MAE/G2	valore_euro	amount	Valore (EURO)	sum
+MAE/G2	id_nazione	country		paese_di_provenienza
 MAE/I	area_geografica	group	Area Geografica	
 MAE/I	paese_di_provenienza	text	Paese di provenienza	
 MAE/I	autorizzazioni	number	Autorizzazioni	sum
 MAE/I	valore_euro	amount	Valore (EURO)	sum
+MAE/I	id_nazione	country		paese_di_provenienza
 MAE/F1	operatore	group		
 MAE/F1	valuta	text	Valuta	
 MAE/F1	ammontare	amount	Ammontare	
@@ -223,6 +238,7 @@ MAE/F1	riga_importo	link		ammontare qta data
 MAE/F1	riga_autorizzazione	unit		
 MAE/F1	id_ditta	company		operatore
 DIFESA/4	id_ditte	companies		ditte_italiane_partecipanti
+DIFESA/4	id_nazioni	countries		paesi_partecipanti
 # Approved on the drafts page (maintainer, 2026-10-25), siblings with them.
 DIFESA/A2C6/3A	n	code	N.	
 DIFESA/A2C6/3A	data_rilascio_aut	date	DATA RILASCIO AUT.	
@@ -240,6 +256,7 @@ DOG/A10QUATER/MT1	id_ditta	company		denominazione_operatore
 DOG/A10QUATER/MT13	paese_di_destinazione	text	Paese di destinazione	
 DOG/A10QUATER/MT13	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A10QUATER/MT13	valore_euro	amount	Valore (Euro)	sum
+DOG/A10QUATER/MT13	id_nazione	country		paese_di_destinazione
 DOG/A10QUATER/MT7	denominazione_operatore	text	Denominazione operatore	
 DOG/A10QUATER/MT7	quantita	number	Quantità	
 DOG/A10QUATER/MT7	valore_euro	amount	Valore (Euro)	sum
@@ -277,21 +294,27 @@ DOG/A11C5BIS/MG6	id_ditta	company		denominazione_operatore
 DOG/A11C5BIS/MG13	paese_di_destinazione	text	Paese di destinazione	
 DOG/A11C5BIS/MG13	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A11C5BIS/MG13	valore_euro	amount	Valore (Euro)	sum
+DOG/A11C5BIS/MG13	id_nazione	country		paese_di_destinazione
 DOG/A11C5BIS/MG14	paese_di_destinazione	text	Paese di destinazione	
 DOG/A11C5BIS/MG14	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A11C5BIS/MG14	valore_euro	amount	Valore (Euro)	sum
+DOG/A11C5BIS/MG14	id_nazione	country		paese_di_destinazione
 DOG/A11C5BIS/MG15	paese_di_destinazione	text	Paese di destinazione	
 DOG/A11C5BIS/MG15	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A11C5BIS/MG15	valore_euro	amount	Valore (Euro)	sum
+DOG/A11C5BIS/MG15	id_nazione	country		paese_di_destinazione
 DOG/A11C5BIS/MG16	paese_di_destinazione	text	Paese di destinazione	
 DOG/A11C5BIS/MG16	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A11C5BIS/MG16	valore_euro	amount	Valore (Euro)	sum
+DOG/A11C5BIS/MG16	id_nazione	country		paese_di_destinazione
 DOG/A11C5BIS/MG17	paese_di_destinazione	text	Paese di destinazione	
 DOG/A11C5BIS/MG17	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A11C5BIS/MG17	valore_euro	amount	Valore (Euro)	sum
+DOG/A11C5BIS/MG17	id_nazione	country		paese_di_destinazione
 DOG/A11C5BIS/MG18	paese_di_destinazione	text	Paese di destinazione	
 DOG/A11C5BIS/MG18	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A11C5BIS/MG18	valore_euro	amount	Valore (Euro)	sum
+DOG/A11C5BIS/MG18	id_nazione	country		paese_di_destinazione
 DOG/A11C5BIS/MG7	denominazione_operatore	text	Denominazione operatore	
 DOG/A11C5BIS/MG7	quantita	number	Quantità	
 DOG/A11C5BIS/MG7	valore_euro	amount	Valore (Euro)	sum
@@ -386,31 +409,37 @@ DOG/A1C2/N2	paese	text	Paese
 DOG/A1C2/N2	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C2/N2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C2/N2	utilizzo_anni_precedenti_euro	amount	Utilizzo anni precedenti (Euro)	
+DOG/A1C2/N2	id_nazione	country		paese
 DOG/A1C2/M2	area_geografica	code	Area geografica	
 DOG/A1C2/M2	paese	text	Paese	
 DOG/A1C2/M2	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C2/M2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C2/M2	utilizzo_anni_precedenti_euro	amount	Utilizzo anni precedenti (Euro)	
+DOG/A1C2/M2	id_nazione	country		paese
 DOG/A1C2/M2APPENDICE	area_geografica	code	Area geografica	
 DOG/A1C2/M2APPENDICE	paese	text	Paese	
 DOG/A1C2/M2APPENDICE	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C2/M2APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C2/M2APPENDICE	utilizzo_anni_precedenti_euro	amount	Utilizzo anni precedenti (Euro)	
+DOG/A1C2/M2APPENDICE	id_nazione	country		paese
 DOG/A1C2/O2	area_geografica	code	Area geografica	
 DOG/A1C2/O2	paese	text	Paese	
 DOG/A1C2/O2	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C2/O2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C2/O2	utilizzo_anni_precedenti_euro	amount	Utilizzo anni precedenti (Euro)	
+DOG/A1C2/O2	id_nazione	country		paese
 DOG/A1C2/O2APPENDICE	area_geografica	code	Area geografica	
 DOG/A1C2/O2APPENDICE	paese	text	Paese	
 DOG/A1C2/O2APPENDICE	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C2/O2APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C2/O2APPENDICE	utilizzo_anni_precedenti_euro	amount	Utilizzo anni precedenti (Euro)	
+DOG/A1C2/O2APPENDICE	id_nazione	country		paese
 DOG/A1C2/P2	area_geografica	code	Area geografica	
 DOG/A1C2/P2	paese	text	Paese	
 DOG/A1C2/P2	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C2/P2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C2/P2	utilizzo_anni_precedenti_euro	amount	Utilizzo anni precedenti (Euro)	
+DOG/A1C2/P2	id_nazione	country		paese
 DOG/A1C89/N	programma	text	Programma	
 DOG/A1C89/N	denominazione_operatore	text	Denominazione Operatore	
 DOG/A1C89/N	stato_avanzamento_annuale_euro	amount	Stato avanzamento annuale (Euro)	sum
@@ -465,19 +494,23 @@ MAE/B1	paese_di_destinazione	text	Paese di destinazione
 MAE/B1	autorizzazioni	number	Autorizzazioni	sum
 MAE/B1	valore_euro	amount	Valore (EURO)	sum
 MAE/B1	incidenza_percento	number	Incidenza % su ammontare totale	
+MAE/B1	id_nazione	country		paese_di_destinazione
 MAE/B2	paese_di_destinazione	text	Paese di destinazione	
 MAE/B2	autorizzazioni	number	Autorizzazioni	sum
 MAE/B2	valore_euro	amount	Valore (EURO)	sum
 MAE/B2	incidenza_percento	number	Incidenza % su ammontare totale	
+MAE/B2	id_nazione	country		paese_di_destinazione
 MAE/B3	paese_di_destinazione	text	Paese di destinazione	
 MAE/B3	autorizzazioni	number	Autorizzazioni	sum
 MAE/B3	valore_euro	amount	Valore (EURO)	sum
 MAE/B3	incidenza_percento	number	Incidenza % su ammontare totale	
+MAE/B3	id_nazione	country		paese_di_destinazione
 MAE/B5	paese_di_destinazione	text	Paese di destinazione	
 MAE/B5	autorizzazioni	number	Autorizzazioni	sum
 MAE/B5	valore_euro	amount	Valore (EURO)	sum
 MAE/B5	val_fini_dog	amount	Valore ai fini doganali (EURO)	sum
 MAE/B5	incidenza_percento	number	Incidenza % su ammontare totale	
+MAE/B5	id_nazione	country		paese_di_destinazione
 MAE/C1	operatore	group		
 MAE/C1	valuta	text	Valuta	
 MAE/C1	ammontare	amount	Ammontare	
@@ -528,6 +561,7 @@ MAE/M2	n	code	N.
 MAE/M2	paese	text	Paese	
 MAE/M2	num	number	Num.	sum
 MAE/M2	valore_in_euro	amount	Valore in euro	sum
+MAE/M2	id_nazione	country		paese
 MAE/O1	operatore	carry	Operatore	
 MAE/O1	movimentazioni	carry	Movimentazioni	
 MAE/O1	paese	text	Paese	
@@ -537,18 +571,21 @@ MAE/O1	spedizioni_nr	number	Spedizioni nr.	sum
 MAE/O1	riga_operatore	unit		operatore
 MAE/O1	riga_movimentazione	unit		movimentazioni
 MAE/O1	id_ditta	company		operatore
+MAE/O1	id_nazione	country		paese
 MAE/O2	paese	carry	Paese	
 MAE/O2	movimentazioni	text	Movimentazioni	
 MAE/O2	valore_in_euro	amount	Valore in €	sum
 MAE/O2	valore_fini_doganali_in_euro	amount	Valore fini doganali in €	sum
 MAE/O2	spedizioni_nr	number	Spedizioni nr.	sum
 MAE/O2	riga_paese	unit		paese
+MAE/O2	id_nazione	country		paese
 MAE/N2	paese	carry	Paese	
 MAE/N2	movimentazioni	text	Movimentazioni	
 MAE/N2	valore_in_euro	amount	Valore in €	sum
 MAE/N2	valore_fini_doganali_in_euro	amount	Valore fini doganali in €	sum
 MAE/N2	spedizioni_nr	number	Spedizioni nr.	sum
 MAE/N2	riga_paese	unit		paese
+MAE/N2	id_nazione	country		paese
 MAE/P1	tipologia	carry	Tipologia	
 MAE/P1	operatore	carry	Operatore	
 MAE/P1	movimentazioni	carry	Movimentazioni	
@@ -558,6 +595,7 @@ MAE/P1	valore_fini_doganali_in_euro	amount	Valore fini doganali in €	sum
 MAE/P1	spedizione_nr	number	Spedizione nr.	sum
 MAE/P1	riga_operatore	unit		operatore
 MAE/P1	id_ditta	company		operatore
+MAE/P1	id_nazione	country		paese
 MAE/P2	tipologia	carry	Tipologia	
 MAE/P2	movimentazioni	carry	Movimentazioni	
 MAE/P2	paese	text	Paese	
@@ -565,6 +603,7 @@ MAE/P2	valore_in_euro	amount	Valore in €	sum
 MAE/P2	valore_fini_doganali_in_euro	amount	Valore fini doganali in €	sum
 MAE/P2	spedizioni_nr	number	Spedizioni nr.	sum
 MAE/P2	riga_movimentazione	unit		movimentazioni
+MAE/P2	id_nazione	country		paese
 MAE/T22	anno	block		
 MAE/T22	tipologia	text	Tipologia	
 MAE/T22	valore_euro	amount	Valore in €	sum
@@ -590,18 +629,22 @@ MEF/AA1	area_geografica	carry	Area Geografica
 MEF/AA1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/AA1	importi_segnalati	amount	Importi Segnalati	sum
 MEF/AA1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/AA1	id_nazione	country		utilizzatore_finale
 MEF/BB1	area_geografica	carry	Area Geografica	
 MEF/BB1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/BB1	importi_segnalati	amount	Importi Segnalati	sum
 MEF/BB1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/BB1	id_nazione	country		utilizzatore_finale
 MEF/CC1	area_geografica	carry	Area Geografica	
 MEF/CC1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/CC1	importi_segnalati	amount	Importi Segnalati	sum
 MEF/CC1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/CC1	id_nazione	country		utilizzatore_finale
 MEF/DD1	area_geografica	carry	Area Geografica	
 MEF/DD1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/DD1	importi_segnalati	amount	Importi Segnalati	sum
 MEF/DD1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/DD1	id_nazione	country		utilizzatore_finale
 MEF/AA2	ditta	text	Ditta	
 MEF/AA2	importi_segnalati	amount	Importi Segnalati	sum
 MEF/AA2	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
@@ -624,12 +667,14 @@ MEF/EE1	causale	text	Causale
 MEF/EE1	importi_segnalati	amount	Importi Segnalati	sum
 MEF/EE1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
 MEF/EE1	riga_autorizzazione	unit		numero_autorizzazione
+MEF/EE1	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/FF1	numero_autorizzazione	code	Numero Autorizzazione	
 MEF/FF1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/FF1	causale	text	Causale	
 MEF/FF1	importi_segnalati	amount	Importi Segnalati	sum
 MEF/FF1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
 MEF/FF1	riga_autorizzazione	unit		numero_autorizzazione
+MEF/FF1	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/FG	intermediario_finanziario	text	Intermediario finanziario	
 MEF/FG	importo_per_nuove_operazioni	amount	Importo per nuove operazioni	sum
 MEF/FG	importo_per_rinnovo_operazioni	amount	Importo per rinnovo operazioni	sum
@@ -682,6 +727,7 @@ MEF/UE	ditta	carry	Ditta
 MEF/UE	causale	text	Causale	
 MEF/UE	totale	amount	Totale	sum
 MEF/UE	id_ditta	company		ditta
+MEF/UE	id_nazione	country		nazione_di_provenienza
 # MEF lines under an authorisation: riga_autorizzazione, as EE1 (maintainer, 2026-10-25).
 MEF/FF	numero_autorizzazione	code	Numero Autorizzazione	
 MEF/FF	utilizzatore_finale	text	Utilizzatore Finale	
@@ -689,6 +735,7 @@ MEF/FF	causale	text	Causale
 MEF/FF	importi_segnalati	amount	Importi Segnalati	sum
 MEF/FF	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
 MEF/FF	riga_autorizzazione	unit		numero_autorizzazione
+MEF/FF	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/GG	utilizzatore_finale	carry	Utilizzatore Finale	
 MEF/HH	utilizzatore_finale	carry	Utilizzatore Finale	
 MEF/GG	numero_autorizzazione	code	Numero Autorizzazione	
@@ -702,7 +749,9 @@ MEF/HH	totale	amount	Totale	sum
 MEF/GG	id_ditta	company		ditta
 MEF/HH	id_ditta	company		ditta
 MEF/GG	riga_autorizzazione	unit		numero_autorizzazione
+MEF/GG	id_nazione	country		utilizzatore_finale
 MEF/HH	riga_autorizzazione	unit		numero_autorizzazione
+MEF/HH	id_nazione	country		utilizzatore_finale
 MEF/GG1	utilizzatore_finale	carry	Utilizzatore Finale	
 MEF/HH1	utilizzatore_finale	carry	Utilizzatore Finale	
 MEF/GG1	numero_autorizzazione	code	Numero Autorizzazione	
@@ -716,7 +765,9 @@ MEF/HH1	totale	amount	Totale	sum
 MEF/GG1	id_ditta	company		ditta
 MEF/HH1	id_ditta	company		ditta
 MEF/GG1	riga_autorizzazione	unit		numero_autorizzazione
+MEF/GG1	id_nazione	country		utilizzatore_finale
 MEF/HH1	riga_autorizzazione	unit		numero_autorizzazione
+MEF/HH1	id_nazione	country		utilizzatore_finale
 MEF/II1	ditta	carry	Ditta	
 MEF/II1	numero_autorizzazione	code	Numero Autorizzazione	
 MEF/II1	utilizzatore_finale	text	Utilizzatore Finale	
@@ -724,6 +775,7 @@ MEF/II1	causale	text	Causale
 MEF/II1	totale	amount	Totale	sum
 MEF/II1	id_ditta	company		ditta
 MEF/II1	riga_autorizzazione	unit		numero_autorizzazione
+MEF/II1	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/JJ	ditta	carry	Ditta	
 MEF/JJ1	ditta	carry	Ditta	
 MEF/JJ	numero_autorizzazione	code	Numero Autorizzazione	
@@ -737,13 +789,16 @@ MEF/JJ1	totale	amount	Totale	sum
 MEF/JJ	id_ditta	company		ditta
 MEF/JJ1	id_ditta	company		ditta
 MEF/JJ	riga_autorizzazione	unit		numero_autorizzazione
+MEF/JJ	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/JJ1	riga_autorizzazione	unit		numero_autorizzazione
+MEF/JJ1	id_nazione	country		utilizzatore_finale riga_autorizzazione
 # Approved in round 2 of the drafts page (maintainer, 2026-10-25), siblings with them.
 MAE/T16	paese	text		
 MAE/T16	lgp	amount	LGP	sum
 MAE/T16	lgt	amount	LGT	sum
 MAE/T16	agt	amount	AGT	sum
 MAE/T16	totale	rowsum	TOTALE	lgp+lgt+agt
+MAE/T16	id_nazione	country		paese
 MAE/T18	tipologia	text	Tipologia	
 MAE/T18	numero	code	Numero	
 MAE/T18	data	date	Data	
@@ -768,6 +823,7 @@ MAE/N1	licenze_precedenti	text	Licenze precedenti
 MAE/N1	riga_operatore	unit		operatore
 MAE/N1	riga_licenza	unit		licenza
 MAE/N1	id_ditta	company		operatore
+MAE/N1	id_nazione	country		paese
 DOG/A1C89/N2	area_geografica	code	Area geografica	
 DOG/A1C89/O2	area_geografica	code	Area geografica	
 DOG/A1C89/O2APPENDICE	area_geografica	code	Area geografica	
@@ -778,8 +834,11 @@ DOG/A1C89/N2	numero_operazioni_svolte	number	Numero di operazioni svolte
 DOG/A1C89/O2	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C89/O2APPENDICE	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C89/N2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/N2	id_nazione	country		paese
 DOG/A1C89/O2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/O2	id_nazione	country		paese
 DOG/A1C89/O2APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/O2APPENDICE	id_nazione	country		paese
 MAE/T1	sezione	group		
 MAE/T1	tipologia_di_operazioni	text	Tipologia di operazioni	
 MAE/T1	valore_euro	years	Anno Y|Anno Y-1|Anno Y-2|Anno Y-3	sum
@@ -800,6 +859,7 @@ MAE/T6	paese	text
 MAE/T6	valore	years	Y|Y-1|Y-2|Y-3|Y-4	
 MAE/T6	unita	years	Y|Y-1|Y-2|Y-3|Y-4	scale valore
 MAE/T6	posizione	years	Y|Y-1|Y-2|Y-3|Y-4	rank
+MAE/T6	id_nazione	country		paese
 MAE/T7	area_geografica	block		
 MAE/T7	voce	text		
 MAE/T7	valore	years	Y-4|Y-3|Y-2|Y-1|Y	sum
@@ -829,13 +889,21 @@ MAE/T86	n_autorizzazioni	years	N. autorizzazioni e valore in €	sum
 MAE/T87	n_autorizzazioni	years	N. autorizzazioni e valore in €	sum
 MAE/T88	n_autorizzazioni	years	N. autorizzazioni e valore in €	sum
 MAE/T81	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T81	id_nazione	country		paese
 MAE/T82	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T82	id_nazione	country		paese
 MAE/T83	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T83	id_nazione	country		paese
 MAE/T84	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T84	id_nazione	country		paese
 MAE/T85	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T85	id_nazione	country		paese
 MAE/T86	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T86	id_nazione	country		paese
 MAE/T87	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T87	id_nazione	country		paese
 MAE/T88	valore_euro	years	N. autorizzazioni e valore in €	sum
+MAE/T88	id_nazione	country		paese
 MAE/T141	pos	number		
 MAE/T142	pos	number		
 MAE/T141	operatore	years	Operatore	text
@@ -861,12 +929,14 @@ MAE/B6	valore_euro	amount	Valore (EURO)	sum
 MAE/B6	prog_cooperazione	text	Prog. Cooperazione	
 MAE/B6	cat_descrizione_categoria_materiali	text	Cat. - Descrizione Categoria Materiali	
 MAE/B6	riga_paese	unit		paese_di_destinazione
+MAE/B6	id_nazione	country		paese_di_destinazione riga_paese
 MAE/B7	paese_di_destinazione	text	Paese di Destinazione	
 MAE/B7	n_aut	number	n. Aut.	sum
 MAE/B7	valore_euro	amount	Valore (EURO)	sum
 MAE/B7	cat	code	Cat.	
 MAE/B7	descrizione_categoria_materiali	text	Descrizione Categoria Materiali	
 MAE/B7	riga_paese	unit		paese_di_destinazione
+MAE/B7	id_nazione	country		paese_di_destinazione riga_paese
 MAE/E	operatore	group	Operatore	
 MAE/E	data	date	Data	
 MAE/E	tipo_operazione	text	Tipo Operazione	
@@ -939,5 +1009,7 @@ MEF/KK1	id_banca	bank		istituti_di_credito
 MEF/KK1	cab	cab		istituti_di_credito
 MEF/LGP	id_banca	bank		banca
 MEF/LGP	cab	cab		banca
+MEF/LGP	id_nazione	country		paese_utilizzatore
 MEF/REL/LGP	id_banca	bank		banca
 MEF/REL/LGP	cab	cab		banca
+MEF/REL/LGP	id_nazione	country		paese_utilizzatore

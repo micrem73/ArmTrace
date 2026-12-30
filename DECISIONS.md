@@ -985,3 +985,31 @@ Chosen on the review page (one choice per point, from the source pages and the f
   `tablesindex` keeps them.
 - **With every listed table read**, the Tabelle view drops the "solo le tabelle già estratte"
   switch and the "N delle M" wording; both come back for a year partly imported.
+
+## 2026-12-30 Nations: one id for every spelling
+
+- **The same nation is printed in several ways** (`STATI UNITI D'AMERICA`, `Stati Uniti
+  d'America`, `STATI UNITI`, `USA`; maintainer: a nations table, one id, every spelling).
+  As for companies: `lib/data/countries.tsv` (id, name) and `country-names.tsv` (printed
+  spelling, id), in the database `country` and `country_name`; every table printing a
+  nation has `id_nazione` (Difesa 4, a list: `id_nazioni`). The printed columns are
+  unchanged. A spelling with no line is NULL with an `extract_issue` (`country`), never
+  matched by likeness: a new edition adds its lines by hand.
+- **Chosen here, open to the maintainer**: groups (`PAESI NATO`, `TUTTI I PAESI NATO`,
+  N1's `(vuoto)`) are no nation, no id. Hong Kong, Taiwan and Guyana francese are entries
+  of their own, as printed. `Spagna (escluse XC XL)` (Dogane) is Spagna. A row printing no
+  nation takes that of the row opening its unit (MEF EE, EE1, FF, FF1, II, II1, JJ, JJ1;
+  MAE B6, B7), so a sum by `id_nazione` is not short of the continuation lines.
+- **Checked**: every column of the previous 2025 database is unchanged; no printed nation
+  lacks an id but the groups; nation by nation MAE B1 = B4, G1 = G2, MEF AA1 = EE,
+  BB1 = EE1, CC1 = FF, DD1 = FF1, GG = II, GG1 = II1, HH = JJ, HH1 = JJ1.
+- **B1 = B6 + B7**, nation by nation, licences and euros to the cent (investigated
+  2026-12-30): B7 lists licences outside cooperation programmes, B6 those within (their
+  captions), so B7 alone is short of B1 for 11 nations. Not a discrepancy.
+- **B1 and Dogane M2** (83 nations in both; 11 of them only by id, spelt differently): M2
+  is what left in 2025, B1 what was licensed in 2025. 7 nations are in M2 only, 4 in B1
+  only; none is another spelling.
+- **The importers' verdicts** are of the rows before the new column: not repeated here.
+- **Explorer**: table pages show the nation's name beside the printed one; examples 3, 6
+  and 9 join by id (same answers). No page of its own for nations (maintainer, 2026-12-30);
+  their spellings are in `country_name`, read in the SQL view.

@@ -120,8 +120,9 @@ def copy_rows(dst, year, path):
                 # in the extractor (DECISIONS.md 2026-10-19), not a guess here.
                 sys.exit(f"{table}: {year} has columns {cols}, earlier years {have}")
             names = ", ".join(f'"{c}"' for c in cols)
-            # `company` and `bank` are the same lists in every year (lib/data).
-            insert = "INSERT OR IGNORE" if table in ("company", "bank") else "INSERT"
+            # `company`, `bank` and the nations are the same lists in every year (lib/data).
+            insert = "INSERT OR IGNORE" \
+                if table in ("company", "bank", "country", "country_name") else "INSERT"
             dst.execute(f'{insert} INTO "{table}" ({names}) SELECT {names} '
                         f'FROM src."{table}" ORDER BY {order_by(cols)}')
         dst.commit()

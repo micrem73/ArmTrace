@@ -97,7 +97,8 @@ class Column:
     else_when: tuple = None
     unless: str = None          # `unless <col>`: a row with <col> printed adds nothing
     link: tuple = None          # `link`: (amount col, item col, opener col)
-    of: str = None              # `company`: the column printing the name
+    of: str = None              # `company`, `country`: the column printing the name
+    from_unit: str = None       # `country`: the unit column whose opener's nation a blank takes
     event: str = None           # `event <WORD>`: filled on the list headed <WORD>
     against: dict = None        # `block`: {block: the row it adds up to, not the total}
     once: bool = False          # `once`: stored on the edition year's row only (3B)
@@ -140,7 +141,7 @@ class Spec:
         # A group heading in a column the header names (MAE B4's `Area Geografica`)
         # is printed; one over the rows with no column (A1's operator) is not.
         return [c for c in self.columns if c.type not in ("link", "unit", "company", "companies",
-                                                           "bank", "cab")
+                                                           "country", "countries", "bank", "cab")
                 and not (c.type == "group" and not any(c.labels)) and not c.colour]
 
     @property
@@ -166,6 +167,14 @@ class Spec:
     @property
     def company_lists(self):
         return [c for c in self.columns if c.type == "companies"]
+
+    @property
+    def country(self):
+        return next((c for c in self.columns if c.type == "country"), None)
+
+    @property
+    def country_lists(self):
+        return [c for c in self.columns if c.type == "countries"]
 
     @property
     def colours(self):
@@ -251,9 +260,11 @@ def specs():
             col.under, rule = rule[at + 1], rule[:at] + rule[at + 2:]
         if col.type == "link":
             col.link = tuple(rule)
-        elif col.type in ("company", "companies", "rowsum", "bank", "cab") or (
+        elif col.type in ("company", "companies", "countries", "rowsum", "bank", "cab") or (
                 col.type == "unit" and rule):
             col.of = rule[0]
+        elif col.type == "country":
+            col.of, col.from_unit = rule[0], (rule[1] if len(rule) > 1 else None)
         elif rule[:1] == ["event"]:
             col.event = rule[1]
         elif rule[:1] == ["scale"]:

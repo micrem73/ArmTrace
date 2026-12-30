@@ -1541,3 +1541,49 @@ def test_a_total_takes_its_stacked_measure_too(year, sources):
     r = extract.read_table(year, "MAE/T4", pages=source.table_pages(year, "MAE/T4"))
     total = [x for x in r.rows if x["kind"] == "total"]
     assert len(total) == 1 and total[0]["cells"].count("100%") == 5
+
+
+def test_every_nation_line_points_to_a_nation_and_every_table_printing_one_has_its_id():
+    from lib import countries
+    named, spellings = countries.load()
+    assert len(set(named.values())) == len(named)
+    for printed, ids in spellings.items():
+        for i in ids if isinstance(ids, tuple) else (ids,):
+            assert i == 0 or i in named, printed
+    printing = {"paese", "paese_di_destinazione", "paese_di_provenienza",
+                "utilizzatore_finale", "paese_utilizzatore", "nazione_di_provenienza"}
+    for key, spec in extract.specs().items():
+        for col in spec.columns:
+            if col.key in printing:
+                assert spec.country and spec.country.of == col.key, key
+            if col.key == "paesi_partecipanti":
+                assert [c.of for c in spec.country_lists] == [col.key], key
+
+
+@pytest.mark.parametrize("year", ["2025"])
+def test_a_nation_is_stored_by_id_whatever_its_spelling(year, sources, tmp_path):
+    """`STATI UNITI D'AMERICA` (MAE, MEF) and `Stati Uniti d'America` (Dogane) are one
+    id; a group (`PAESI NATO`) has none and no issue; a row printing no nation takes
+    that of the row opening its authorisation (MEF II, MAE B7)."""
+    import json
+
+    import ExtractTables
+    from lib import countries
+    named, spellings = countries.load()
+    usa = spellings["STATI UNITI D'AMERICA"]
+    assert spellings["Stati Uniti d'America"] == usa == spellings["USA"]
+    assert spellings["PAESI NATO"] == 0
+    ExtractTables.main([year, "--only", "MAE/B7", "--only", "DIFESA/4", "--out", str(tmp_path)])
+    db = sqlite3.connect(tmp_path / f"armtrace-{year}.sqlite")
+    assert not db.execute("SELECT * FROM extract_issue WHERE kind='country'").fetchall()
+    # every category line under a country carries its id
+    assert db.execute("SELECT count(*) FROM mae_b7 a JOIN mae_b7 o ON o.row_ord = a.riga_paese "
+                      "WHERE a.id_nazione IS NOT o.id_nazione").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM mae_b7 WHERE paese_di_destinazione IS NULL "
+                      "AND id_nazione IS NOT NULL").fetchone()[0] > 400
+    # a list, a comma left out (`GERMANIA ITALIA`): both nations, in printed order
+    (ids,) = db.execute("SELECT id_nazioni FROM difesa_4 WHERE paesi_partecipanti "
+                        "LIKE '%GERMANIA ITALIA%'").fetchone()
+    assert [named[i] for i in json.loads(ids)][:3] == ["Francia", "Germania", "Italia"]
+    assert ("Stati Uniti d'America", usa) in db.execute(
+        "SELECT name, id FROM country_name").fetchall()

@@ -7,15 +7,17 @@ const PAGE = 500;                       // rows rendered at a time
 // Columns every printed row carries: they place the row in its source, and
 // are shown as the "Fonte" link, not as data (tools/build_site.py).
 const PLACE = ["year", "source_file", "pdf_page", "printed_page", "row_ord"];
-// The import's company number (lib/companies.py): not printed, so not on a
-// table page; CSV and SQL keep it.
-const IMPORT_IDS = ["id_ditta"];
+// The import's company and nation numbers (lib/companies.py, lib/countries.py):
+// not printed, so not on a table page (the nation shows by its name instead);
+// CSV and SQL keep them.
+const IMPORT_IDS = ["id_ditta", "id_nazione", "id_nazioni"];
 // Numbers that are identities, not amounts: never 2.025 for a year.
 const PLAIN = /^(year|anno|pdf_page|printed_page|row_ord|ordinal|pages|nr)$/;
 
 let db;
 const fonti = new Map();                // source file -> official URL (names carry the year)
 const labels = new Map();               // "sql_table.col" -> printed Italian label
+const nazioni = new Map();              // id -> ArmTrace's name of the nation
 const main = document.getElementById("main");
 // What a table's columns cannot say by themselves.
 const AVVERTENZE = {
@@ -274,6 +276,29 @@ function viewTabelle(tutte) {
     }));
 }
 
+// ---------- nations ----------
+// The reports spell a nation in several ways; `id_nazione` (a JSON list,
+// `id_nazioni`, where a cell lists several) is the same for all of them.
+
+const NATION_HEADS = { id_nazione: "nazione (ArmTrace)", id_nazioni: "nazioni (ArmTrace)" };
+
+// A result with the nation's name beside its id.
+function withNations(result) {
+  const id = result.columns.findIndex(c => c in NATION_HEADS);
+  if (id < 0) return result;
+  const list = result.columns[id] === "id_nazioni";
+  const ids = v => (v == null ? [] : list ? JSON.parse(v).filter(x => x != null) : [v]);
+  // right after the last printed column, before the import's own ones
+  let at = result.columns.findIndex(c => IMPORT_IDS.includes(c) || c === "flags" || c.startsWith("riga_"));
+  if (at < 0) at = result.columns.length;
+  const put = (row, x) => [...row.slice(0, at), x, ...row.slice(at)];
+  return {
+    columns: put(result.columns, NATION_HEADS[result.columns[id]]),
+    values: result.values.map(row =>
+      put(row, ids(row[id]).map(i => nazioni.get(i)).join(", ") || null)),
+  };
+}
+
 // ---------- the table as printed ----------
 // The rows are facts; headings, subtotals, totals and summary lines are the
 // report's layout, stored apart (view_def, printed_figure). This rebuilds the
@@ -388,7 +413,7 @@ function viewTabella(year, key, stampa) {
     return;
   }
   const sql = `SELECT * FROM ${ident(meta.sql_table)}\nWHERE year = ${Number(year)}\nORDER BY row_ord`;
-  const result = q(sql);
+  const result = withNations(q(sql));
   const flags = result.columns.indexOf("flags");
   const hide = [...PLACE, ...IMPORT_IDS];
   if (flags >= 0 && result.values.every(r => r[flags] == null)) hide.push("flags");
@@ -523,6 +548,7 @@ async function start() {
     db = new SQL.Database(new Uint8Array(await res.arrayBuffer()));
     db.exec("PRAGMA query_only = ON");
     for (const r of objects("SELECT file, url FROM fonte")) fonti.set(r.file, r.url);
+    for (const r of objects("SELECT id, name FROM country")) nazioni.set(r.id, r.name);
     // A column printed under one label per year (T2: 2021 … 2025) has no
     // single label: its name is its header.
     for (const r of objects(`SELECT sql_table, col, max(label_it) AS label FROM column_def

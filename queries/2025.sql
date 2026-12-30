@@ -53,7 +53,7 @@ SELECT d.paese,
        round(b.valore_euro) AS autorizzato_2025_euro,
        d.source_file, d.pdf_page
 FROM dog_a1c2_m2 d
-LEFT JOIN mae_b1 b ON upper(b.paese_di_destinazione) = upper(d.paese)
+LEFT JOIN mae_b1 b ON b.year = d.year AND b.id_nazione = d.id_nazione
 ORDER BY d.stato_avanzamento_annuale_euro DESC
 LIMIT 15;
 
@@ -98,21 +98,24 @@ WHERE pos <= 10;
 
 -- 6. Armi, munizioni, bombe e missili fuori da UE e NATO
 --    I paesi le cui licenze 2025 comprendono le categorie 001-004 della Lista militare
---    (MAE B7), escluse l'Europa UE/NATO della tabella B4 e i due membri NATO del Nord
+--    (MAE B7, che non comprende le licenze dei programmi di cooperazione, elencate in
+--    B6), escluse l'Europa UE/NATO della tabella B4 e i due membri NATO del Nord
 --    America.
-WITH paese AS (SELECT row_ord, paese_di_destinazione, n_aut, valore_euro, source_file, pdf_page
+WITH paese AS (SELECT row_ord, paese_di_destinazione, id_nazione, n_aut, valore_euro,
+                      source_file, pdf_page
                FROM mae_b7 WHERE paese_di_destinazione IS NOT NULL),
-     area AS (SELECT upper(paese_di_destinazione) AS p, area_geografica FROM mae_b4)
+     area AS (SELECT id_nazione, area_geografica FROM mae_b4)
 SELECT p.paese_di_destinazione AS paese, area.area_geografica AS area,
        p.n_aut AS autorizzazioni, round(p.valore_euro) AS valore_euro,
        group_concat(c.cat || ' ' || c.descrizione_categoria_materiali, '; ') AS categorie,
        p.source_file, p.pdf_page
 FROM mae_b7 c
 JOIN paese p ON p.row_ord = c.riga_paese
-LEFT JOIN area ON area.p = upper(p.paese_di_destinazione)
+LEFT JOIN area ON area.id_nazione = p.id_nazione
 WHERE c.cat IN ('001', '002', '003', '004')
   AND area.area_geografica NOT LIKE 'EUROPA  (MEMBRI%'
-  AND upper(p.paese_di_destinazione) NOT IN ('STATI UNITI D''AMERICA', 'CANADA')
+  AND p.id_nazione NOT IN (SELECT id FROM country_name
+                           WHERE name IN ('STATI UNITI D''AMERICA', 'CANADA'))
 GROUP BY p.row_ord
 ORDER BY p.valore_euro DESC;
 
@@ -155,117 +158,109 @@ LIMIT 20;
 --    Le righe dei riepiloghi per paese di MAE e Dogane e i pagamenti segnalati al Tesoro.
 --    Una tabella senza righe per il paese non compare (Israele: nessuna licenza di
 --    esportazione definitiva nel 2025). Le righe non vanno sommate: misurano cose diverse
---    e possono sovrapporsi. Per un altro paese, cambiare il nome nella prima riga, in
---    maiuscolo; attenzione che le Dogane scrivono alcuni nomi in modo diverso.
-WITH p(nome) AS (SELECT 'ISRAELE')
+--    e possono sovrapporsi. Per un altro paese, cambiare il nome nella prima riga: vale
+--    una qualsiasi delle grafie stampate (tabella country_name).
+WITH p(id) AS (SELECT id FROM country_name WHERE name = 'ISRAELE')
 SELECT 'MAE B1: autorizzazioni all''esportazione definitiva' AS dato,
        autorizzazioni AS numero, valore_euro AS euro, source_file, pdf_page
-  FROM mae_b1, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM mae_b1, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE D: autorizzazioni all''esportazione temporanea', autorizzazioni, valore_euro, source_file, pdf_page
-  FROM mae_d, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM mae_d, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE G1: autorizzazioni all''importazione definitiva', autorizzazioni, valore_euro, source_file, pdf_page
-  FROM mae_g1, p WHERE upper(paese_di_provenienza) = p.nome
+  FROM mae_g1, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE I: autorizzazioni all''importazione temporanea', autorizzazioni, valore_euro, source_file, pdf_page
-  FROM mae_i, p WHERE upper(paese_di_provenienza) = p.nome
+  FROM mae_i, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE M2: intermediazioni', num, valore_in_euro, source_file, pdf_page
-  FROM mae_m2, p WHERE upper(paese) = p.nome
+  FROM mae_m2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE N2: licenze globali di progetto, ' || movimentazioni, spedizioni_nr, valore_in_euro, source_file, pdf_page
-  FROM mae_n2, p WHERE upper(paese) = p.nome
+  FROM mae_n2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE O2: licenze globali di trasferimento, ' || movimentazioni, spedizioni_nr, valore_in_euro, source_file, pdf_page
-  FROM mae_o2, p WHERE upper(paese) = p.nome
+  FROM mae_o2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MAE P2: autorizzazioni generali ' || tipologia || ', ' || movimentazioni, spedizioni_nr, valore_in_euro, source_file, pdf_page
-  FROM mae_p2, p WHERE upper(paese) = p.nome
+  FROM mae_p2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane M2: esportazioni definitive', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c2_m2, p WHERE upper(paese) = p.nome
+  FROM dog_a1c2_m2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane M2 appendice: riesportazioni', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c2_m2appendice, p WHERE upper(paese) = p.nome
+  FROM dog_a1c2_m2appendice, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane N2: esportazioni temporanee', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c2_n2, p WHERE upper(paese) = p.nome
+  FROM dog_a1c2_n2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane O2: importazioni definitive', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c2_o2, p WHERE upper(paese) = p.nome
+  FROM dog_a1c2_o2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane O2 appendice: reimportazioni', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c2_o2appendice, p WHERE upper(paese) = p.nome
+  FROM dog_a1c2_o2appendice, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane P2: importazioni temporanee', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c2_p2, p WHERE upper(paese) = p.nome
+  FROM dog_a1c2_p2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane N2: esportazioni temporanee, programmi intergovernativi', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c89_n2, p WHERE upper(paese) = p.nome
+  FROM dog_a1c89_n2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane O2: importazioni definitive, programmi intergovernativi', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c89_o2, p WHERE upper(paese) = p.nome
+  FROM dog_a1c89_o2, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane O2 appendice: reimportazioni, programmi intergovernativi', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
-  FROM dog_a1c89_o2appendice, p WHERE upper(paese) = p.nome
+  FROM dog_a1c89_o2appendice, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MG13: licenze globali di progetto, esportazioni definitive', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a11c5bis_mg13, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a11c5bis_mg13, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MG14: licenze globali di progetto, esportazioni temporanee', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a11c5bis_mg14, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a11c5bis_mg14, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MG15: licenze globali di progetto, riesportazioni', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a11c5bis_mg15, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a11c5bis_mg15, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MG16: licenze globali di progetto, importazioni definitive', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a11c5bis_mg16, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a11c5bis_mg16, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MG17: licenze globali di progetto, importazioni temporanee', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a11c5bis_mg17, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a11c5bis_mg17, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MG18: licenze globali di progetto, reimportazioni', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a11c5bis_mg18, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a11c5bis_mg18, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'Dogane MT13: trasferimenti nell''UE con autorizzazioni globali', numero_operazioni_svolte, valore_euro, source_file, pdf_page
-  FROM dog_a10quater_mt13, p WHERE upper(paese_di_destinazione) = p.nome
+  FROM dog_a10quater_mt13, p WHERE id_nazione = p.id
 UNION ALL
 SELECT 'MEF GG: pagamenti su esportazioni definitive (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
-  FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_gg t LEFT JOIN mef_gg a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
-  WHERE paese = p.nome
-  GROUP BY paese
+  FROM mef_gg, p WHERE id_nazione = p.id
+  GROUP BY id_nazione
 UNION ALL
 SELECT 'MEF GG1: pagamenti su esportazioni temporanee (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
-  FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_gg1 t LEFT JOIN mef_gg1 a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
-  WHERE paese = p.nome
-  GROUP BY paese
+  FROM mef_gg1, p WHERE id_nazione = p.id
+  GROUP BY id_nazione
 UNION ALL
 SELECT 'MEF HH: pagamenti su importazioni definitive (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
-  FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_hh t LEFT JOIN mef_hh a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
-  WHERE paese = p.nome
-  GROUP BY paese
+  FROM mef_hh, p WHERE id_nazione = p.id
+  GROUP BY id_nazione
 UNION ALL
 SELECT 'MEF HH1: pagamenti su importazioni temporanee (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
-  FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_hh1 t LEFT JOIN mef_hh1 a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
-  WHERE paese = p.nome
-  GROUP BY paese
+  FROM mef_hh1, p WHERE id_nazione = p.id
+  GROUP BY id_nazione
 UNION ALL
 SELECT 'MEF UE: importazioni intracomunitarie (segnalazioni)', count(*), sum(totale), min(source_file), min(pdf_page)
-  FROM mef_ue, p WHERE upper(nazione_di_provenienza) = p.nome
-  GROUP BY nazione_di_provenienza
+  FROM mef_ue, p WHERE id_nazione = p.id
+  GROUP BY id_nazione
 UNION ALL
 SELECT 'MEF LGP: licenze globali di programma (segnalazioni)', count(*), sum(importi), min(source_file), min(pdf_page)
-  FROM mef_lgp, p WHERE upper(paese_utilizzatore) = p.nome
-  GROUP BY paese_utilizzatore;
+  FROM mef_lgp, p WHERE id_nazione = p.id
+  GROUP BY id_nazione;
 
 
 -- 10. I programmi intergovernativi della Difesa

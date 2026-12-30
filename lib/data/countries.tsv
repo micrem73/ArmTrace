@@ -1,0 +1,120 @@
+# lib/countries.py: one line per nation; an id is never reused.
+id	name
+1	Afghanistan
+2	Albania
+3	Algeria
+4	Angola
+5	Arabia Saudita
+6	Argentina
+7	Australia
+8	Austria
+9	Azerbaigian
+10	Bahamas
+11	Bahrein
+12	Bangladesh
+13	Belgio
+14	Bolivia
+15	Bosnia-Erzegovina
+16	Botswana
+17	Brasile
+18	Brunei
+19	Bulgaria
+20	Cambogia
+21	Camerun
+22	Canada
+23	Ciad
+24	Cile
+25	Cina
+26	Cipro
+27	Città del Vaticano
+28	Colombia
+29	Congo (Repubblica)
+30	Corea del Sud
+31	Croazia
+32	Danimarca
+33	Ecuador
+34	Egitto
+35	Emirati Arabi Uniti
+36	Estonia
+37	Figi
+38	Filippine
+39	Finlandia
+40	Francia
+41	Georgia
+42	Germania
+43	Ghana
+44	Giamaica
+45	Giappone
+46	Giordania
+47	Grecia
+48	Guatemala
+49	Guyana francese
+50	Hong Kong
+51	India
+52	Indonesia
+53	Iraq
+54	Irlanda
+55	Islanda
+56	Israele
+57	Italia
+58	Kazakistan
+59	Kenya
+60	Kosovo
+61	Kuwait
+62	Lettonia
+63	Libano
+64	Libia
+65	Lituania
+66	Lussemburgo
+67	Macedonia del Nord
+68	Malaysia
+69	Malta
+70	Marocco
+71	Messico
+72	Moldavia
+73	Mongolia
+74	Montenegro
+75	Nepal
+76	Niger
+77	Nigeria
+78	Norvegia
+79	Nuova Zelanda
+80	Oman
+81	Paesi Bassi
+82	Pakistan
+83	Paraguay
+84	Perù
+85	Polonia
+86	Portogallo
+87	Principato di Monaco
+88	Qatar
+89	Regno Unito
+90	Repubblica Ceca
+91	Repubblica Dominicana
+92	Romania
+93	San Marino
+94	Senegal
+95	Serbia
+96	Singapore
+97	Slovacchia
+98	Slovenia
+99	Somalia
+100	Spagna
+101	Sri Lanka
+102	Stati Uniti d'America
+103	Sud Africa
+104	Svezia
+105	Svizzera
+106	Taiwan
+107	Thailandia
+108	Togo
+109	Tunisia
+110	Turchia
+111	Turkmenistan
+112	Ucraina
+113	Uganda
+114	Ungheria
+115	Uruguay
+116	Uzbekistan
+117	Vietnam
+118	Zambia
