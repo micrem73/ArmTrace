@@ -11,8 +11,10 @@ Three tools: `cerca` (which tables, which spellings), `descrivi` (what a table's
 amounts mean), `interroga` (one SELECT, with its sources and warnings). A warning says
 what the database itself knows about the columns a query read: an amount whose plain sum
 is wrong (`column_def.sum_sql`), a country printed only on an authorisation's first row
-(`riga_autorizzazione`), a printed total that does not add up (`check_result`). It cannot
-tell that a query answers another question than the one asked. Queries are not logged.
+(`riga_autorizzazione`), a printed total that does not add up (`check_result`), the label
+PAESI NATO standing among countries, extensions (PROROGHE in the printed title) read beside
+new authorisations, a sum over every causale. It cannot tell that a query answers another
+question than the one asked. Queries are not logged.
 """
 import csv
 import difflib
@@ -44,6 +46,8 @@ SUMS = {"sum", "total", "avg"}
 SECTIONS = {"MAE": "Autorizzazioni (MAE)", "DOG": "Operazioni doganali (Dogane)",
             "MEF": "Flussi finanziari (MEF)", "DIFESA": "Programmi e registro (Difesa)"}
 COUNTRY = re.compile(r"paese|nazione|utilizzatore_finale")
+NOT_A_COUNTRY = "PAESI NATO"  # printed where a country would be, at times with "(*)"
+TRANSACTION = "Importo Transazione"  # the causale of the sale itself
 SIMILAR = 0.74  # irak / iraq is 0.75
 
 INSTRUCTIONS = """\
@@ -181,7 +185,55 @@ def descrivi(tabella: str) -> dict[str, Any]:
         }
 
 
-def warnings(db, sql, read, functions):
+def nato_warning(db, asked, read, functions, got):
+    """PAESI NATO taken for a country: returned as one, or counted among them."""
+    hit = any(str(v).startswith(NOT_A_COUNTRY) for r in got for v in r.values())
+    if "count" in functions and re.search(r"count ?\( ?distinct (?:\w+ ?\( ?)*\w*(paese|nazione|utilizzatore)", asked):
+        whole = f"like '{NOT_A_COUNTRY.lower()}%'"
+        for table, col in read:
+            if COUNTRY.search(col) and whole not in asked:
+                labels = db.execute(f'SELECT DISTINCT "{col}" FROM "{table}" WHERE "{col}" LIKE ?',
+                                    (NOT_A_COUNTRY + "%",))
+                hit |= any(f"'{label.lower()}'" not in asked for (label,) in labels)
+    if not hit:
+        return []
+    return [f"{NOT_A_COUNTRY} non è un paese: non contarlo né metterlo in classifica tra i paesi "
+            f"(per escluderlo: NOT LIKE '{NOT_A_COUNTRY}%')"]
+
+
+def extension_warning(db, read):
+    """Extensions read with new authorisations of the same direction, by the printed titles."""
+    titles = {r["sql_table"]: (r["caption"] or "").split("\n", 1)[-1] for r in rows(
+        db, "SELECT DISTINCT d.sql_table, v.caption FROM column_def d "
+            "JOIN view_def v USING (year, table_key) WHERE d.table_key LIKE 'MAE/%'")}
+    used = {t for t, _ in read} & set(titles)
+    out = []
+    for table in sorted(t for t in used if "PROROGHE" in titles[t]):
+        direction = titles[table].split()[0][:11]  # ESPORTAZION, IMPORTAZION
+        new = sorted(t for t in used
+                     if titles[t].startswith(direction) and "PROROGHE" not in titles[t])
+        if new:
+            out.append(f"{table} sono proroghe, non nuove autorizzazioni: non sommarle a "
+                       f"{', '.join(new)}; tienile in una colonna o tabella a parte")
+    return out
+
+
+def causale_warning(db, read, functions):
+    """An amount summed over a table whose causali mix the sale with everything else."""
+    out = []
+    for table in sorted({t for t, _ in read}):
+        amounts = [r["col"] for r in rows(
+            db, "SELECT DISTINCT col FROM column_def WHERE sql_table = ? AND type = 'amount'", table)
+            if (table, r["col"]) in read]
+        if (functions & SUMS and amounts and (table, "causale") not in read
+                and "causale" in columns(db, table)
+                and db.execute(f'SELECT 1 FROM "{table}" WHERE causale = ?', (TRANSACTION,)).fetchone()):
+            out.append(f"{table}: la somma mescola causali diverse (transazioni, compensi, penali...); "
+                       f"per le sole transazioni filtra causale = '{TRANSACTION}', oppure raggruppa per causale")
+    return out
+
+
+def warnings(db, sql, read, functions, got):
     """What the database knows can go wrong with the columns this query read."""
     def flat(text):  # one spelling: no aliases, no layout, no case
         return re.sub(r"\b[a-z_]\w*\.", "", " ".join(text.split()).lower())
@@ -219,7 +271,8 @@ def warnings(db, sql, read, functions):
                           "WHERE d.sql_table = ? AND c.status IN ('FAIL', 'PRINT')", table):
             out.append(f"{r['table_key']}: un totale stampato non torna ({r['check_name']}: "
                        f"stampato {r['printed']}, somma delle righe {r['computed']})")
-    return out
+    return (out + nato_warning(db, asked, read, functions, got) + extension_warning(db, read)
+            + causale_warning(db, read, functions))
 
 
 def run(sql):
@@ -289,7 +342,7 @@ def interroga(sql: str) -> dict[str, Any]:
                                 "anno": r["year"], "titolo": known[table]["titolo"],
                                 "pagine_pdf": [r["da"], r["a"]],
                                 "url": f"{url[r['source_file']]}#page={r['da']}"})
-        notes = warnings(db, sql, read, functions)
+        notes = warnings(db, sql, read, functions, got)
     empty = all(v is None for r in got for v in r.values())  # before the links are added
     link(got, sources, url)
     if empty:

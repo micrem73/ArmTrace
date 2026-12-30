@@ -81,7 +81,46 @@ def test_country_printed_once_per_authorisation_is_flagged():
     right = srv.interroga(f"SELECT sum(t.totale) AS n {II_JOIN}")
     assert (round(naive["righe"][0]["n"]), round(right["righe"][0]["n"])) == (6281518, 13451643)
     assert "riga_autorizzazione" in naive["avvisi"][0]
-    assert right["avvisi"] == []
+    assert not any("riga_autorizzazione" in a for a in right["avvisi"])
+
+
+def warned(sql, word):
+    return any(word in a for a in srv.interroga(sql)["avvisi"])
+
+
+def test_paesi_nato_counted_as_a_country_is_flagged():
+    word = "non è un paese"
+    assert warned("SELECT paese_di_destinazione, valore_euro FROM mae_b1 ORDER BY valore_euro DESC", word)
+    assert warned("SELECT count(DISTINCT utilizzatore_finale) FROM mef_ii", word)
+    assert warned("SELECT count(DISTINCT coalesce(t.utilizzatore_finale, '')) FROM mef_ii t", word)
+    # "PAESI NATO (*)" in this table: excluding the bare name excludes nothing.
+    assert warned("SELECT count(DISTINCT paese_di_destinazione) FROM mae_b1 "
+                  "WHERE paese_di_destinazione <> 'PAESI NATO'", word)
+    for sql in ("SELECT count(DISTINCT utilizzatore_finale) FROM mef_ii WHERE utilizzatore_finale <> 'PAESI NATO'",
+                "SELECT count(DISTINCT paese_di_destinazione) FROM mae_b1 "
+                "WHERE paese_di_destinazione NOT LIKE 'PAESI NATO%'",
+                "SELECT count(DISTINCT numero_autorizzazione), min(utilizzatore_finale) FROM mef_gg "
+                "WHERE utilizzatore_finale = 'KUWAIT'",
+                "SELECT paese_di_destinazione FROM mae_b1 WHERE paese_di_destinazione = 'KUWAIT'"):
+        assert not warned(sql, word), sql
+
+
+def test_extensions_read_beside_new_authorisations_are_flagged():
+    word = "proroghe"
+    assert warned("SELECT (SELECT sum(valore_euro) FROM mae_a2) + (SELECT sum(val_fd_euro) FROM mae_e)", word)
+    assert warned("SELECT operatore FROM mae_f2 UNION ALL SELECT operatore FROM mae_l", word)
+    assert not warned("SELECT count(*) FROM mae_e", word)
+    # Import extensions have nothing to do with export licences.
+    assert not warned("SELECT (SELECT count(*) FROM mae_a2), (SELECT count(*) FROM mae_l)", word)
+
+
+def test_a_sum_over_every_causale_is_flagged():
+    word = "causali"
+    assert warned("SELECT sum(totale) FROM mef_ii WHERE id_ditta = 20", word)
+    assert not warned("SELECT sum(totale) FROM mef_ii WHERE causale = 'Importo Transazione'", word)
+    assert not warned("SELECT causale, sum(totale) FROM mef_gg GROUP BY 1", word)
+    assert not warned("SELECT totale FROM mef_ii", word)
+    assert not warned("SELECT sum(totale) FROM mef_ue", word)  # no transaction among its causali
 
 
 def test_printed_total_that_does_not_add_up_is_flagged():
@@ -142,7 +181,11 @@ def test_example_questions_raise_no_warning(database):
     with sqlite3.connect(database) as db:
         found = db.execute("SELECT n, sql FROM esempio").fetchall()
     assert len(found) == 10
-    assert {n: srv.interroga(sql)["avvisi"] for n, sql in found if srv.interroga(sql)["avvisi"]} == {}
+    got = {n: srv.interroga(sql)["avvisi"] for n, sql in found}
+    # Question 1 ranks destinations as B1 prints them, PAESI NATO among them: rightly said.
+    (nato,) = got.pop(1)
+    assert "non è un paese" in nato
+    assert {n: a for n, a in got.items() if a} == {}
 
 
 def test_search_finds_other_spellings():

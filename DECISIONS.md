@@ -993,3 +993,13 @@ Chosen on the review page (one choice per point, from the source pages and the f
 - **Drafts for the maintainer to correct**: `mcp_server/descrizioni.tsv` (22 tables), written from
   the printed titles, this file and the 2025 data, not checked on the report's pages; and 30
   questions (`tests/evals/questions-2025.tsv`). The acceptable error rate is not set.
+
+## 2026-12-30 MCP server: three more warnings
+
+- **`PAESI NATO`, extensions, mixed causali** are now said by the server with the result, not
+  only in `descrizioni.tsv`. They are read from the database: the label in the rows, `PROROGHE`
+  in the printed title, a causale column that holds `Importo Transazione`. No list of tables.
+- **A warning, never a refusal**: the figures are unchanged. Explorer example 1 ranks
+  destinations as B1 prints them, `PAESI NATO` among them, and keeps that warning.
+- **Not caught**: global licences (MAE N, O, P) read beside extensions, whose titles do not
+  say export or import; a country count made without `count(DISTINCT ...)`.
