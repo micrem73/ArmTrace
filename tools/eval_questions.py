@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Score how well Claude answers questions through the ArmTrace MCP server.
+
+    python3 tools/build_site.py
+    python3 tools/eval_questions.py 2025 [--jobs 4] [--only ID] [--model M]
+
+Each question of tests/evals/questions-<year>.tsv goes to a headless Claude (`claude -p`)
+whose only tools are the server's (mcp_server/armtrace_mcp.py): no shell, no files, no
+project settings. A `valore` answer is ok when it states every expected value (figures to
+1 %, so "7,72 miliardi" counts; counts under 10.000 exactly). An `ambigua` or `assente`
+answer that does not state them is `leggi`: a person reads it. A figure that is right by
+this test can still be badly explained, so read a sample of the ok ones too.
+
+Also records whether the answer showed its SQL and linked an official page. Writes
+Out/.work/<year>/eval-questions/results.tsv and each answer beside it. Exit 1 on a wrong
+answer or an error. Costs tokens: not part of `make check`. Run it after changing the
+server, descrizioni.tsv or the model.
+"""
+import argparse
+import csv
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from lib import layout  # noqa: E402
+
+TIMEOUT = 600
+TOOLS = ",".join(f"mcp__armtrace__{t}" for t in ("cerca", "descrivi", "interroga"))
+NUMBER = re.compile(r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?|\d+(?:[.,]\d+)?)"
+                    r"\s*(?:di\s+)?(miliard\w*|mld|mrd|milion\w*|mln|mio|mila)?", re.I)
+UNIT = {"mil": 1e6, "mln": 1e6, "mio": 1e6, "mld": 1e9, "mrd": 1e9}
+
+
+def questions(year):
+    with open(ROOT / "tests" / "evals" / f"questions-{year}.tsv", encoding="utf-8", newline="") as f:
+        return list(csv.DictReader((x for x in f if not x.startswith("#")), delimiter="\t"))
+
+
+def figures(text):
+    """Every number the text states, in units: `1.234,5`, `7,72 miliardi`, `€ 385 mln`."""
+    found = []
+    for digits, unit in NUMBER.findall(text):
+        if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", digits):
+            digits = digits.replace(".", "").replace(",", ".")
+        elif digits.count(",") > 1:
+            digits = digits.replace(",", "")
+        else:
+            digits = digits.replace(",", ".")
+        unit = unit.lower()
+        scale = (1e3 if unit == "mila" else 1e9 if unit.startswith("miliard")
+                 else UNIT.get(unit[:3], 1))
+        found.append(float(digits) * scale)
+    return found
+
+
+def plain(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return " ".join(text.lower().split())
+
+
+def prose(answer):
+    """The answer without its code and links: a figure there is not stated to the reader."""
+    return re.sub(r"```.*?```|`[^`]*`|https?://\S+", " ", answer, flags=re.S)
+
+
+def states(answer, value):
+    try:
+        want = float(value)
+    except ValueError:
+        return plain(value) in plain(prose(answer))
+    slack = 0 if want == int(want) and want < 10_000 else abs(want) * 0.01
+    return any(abs(got - want) <= slack for got in figures(prose(answer)))
+
+
+def score(question, answer):
+    if not answer.strip():
+        return "errore"
+    want = [v for v in question["atteso"].split("; ") if v]
+    if want and all(states(answer, v) for v in want):
+        return "ok"
+    return "SBAGLIATA" if question["tipo"] == "valore" else "leggi"
+
+
+def ask(question, config, cwd, model):
+    cmd = ["claude", "-p", question["domanda"], "--mcp-config", str(config),
+           "--strict-mcp-config", "--tools", "", "--allowedTools", TOOLS,
+           "--setting-sources", "", "--output-format", "json"]
+    if model:
+        cmd += ["--model", model]
+    try:
+        done = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT)
+        info = json.loads(done.stdout)
+    except (subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+        return "", 0, type(e).__name__
+    text = info.get("result") or ""
+    if info.get("is_error"):
+        return "", 0, text
+    return text, info.get("total_cost_usd", 0), ""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("year")
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--only", action="append", default=[], help="question id")
+    parser.add_argument("--model", default="")
+    parser.add_argument("--db", default=str(ROOT / "site" / "armtrace.sqlite"))
+    args = parser.parse_args()
+    db = Path(args.db).resolve()
+    if not db.exists():
+        sys.exit(f"{db}: missing; run python3 tools/build_site.py")
+    asked = [q for q in questions(args.year) if not args.only or q["id"] in args.only]
+    if not asked:
+        sys.exit("no such question")
+
+    out = layout.work_year(args.year, ROOT) / "eval-questions"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    results = []
+    with tempfile.TemporaryDirectory(prefix="armtrace-questions-") as work:
+        config = Path(work) / "mcp.json"
+        config.write_text(json.dumps({"mcpServers": {"armtrace": {
+            "command": sys.executable,
+            "args": [str(ROOT / "mcp_server" / "armtrace_mcp.py"), str(db)]}}}))
+        with ThreadPoolExecutor(args.jobs) as pool:
+            answers = pool.map(lambda q: ask(q, config, work, args.model), asked)
+            for q, (answer, cost, error) in zip(asked, answers):
+                row = {"id": q["id"], "tipo": q["tipo"], "esito": score(q, answer),
+                       "sql": "si" if re.search(r"\bselect\b", answer, re.I) else "no",
+                       "fonte": "si" if "documenti.camera.it" in answer else "no",
+                       "costo": round(cost, 3)}
+                results.append(row)
+                (out / f"{q['id']}.md").write_text(
+                    f"# {q['domanda']}\n\nAtteso: {q['atteso']}\nNota: {q['nota']}\n\n"
+                    f"{answer or error}\n", encoding="utf-8")
+                print(f"  {row['esito']:<9} {row['id']:<26} sql {row['sql']}, fonte {row['fonte']}"
+                      f"  {error}", flush=True)
+    with open(out / "results.tsv", "w", encoding="utf-8", newline="") as f:
+        f.write(f"# model {args.model or 'default'}\n")
+        writer = csv.DictWriter(f, fieldnames=list(results[0]), delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(results)
+    n = {k: sum(r["esito"] == k for r in results) for k in ("ok", "SBAGLIATA", "leggi", "errore")}
+    print(f"{n['ok']} ok, {n['SBAGLIATA']} sbagliate, {n['leggi']} da leggere, {n['errore']} errori "
+          f"su {len(results)}; SQL mostrato in {sum(r['sql'] == 'si' for r in results)}, fonte in "
+          f"{sum(r['fonte'] == 'si' for r in results)}; ${sum(r['costo'] for r in results):.2f} "
+          f"-> {out / 'results.tsv'}")
+    return 1 if n["SBAGLIATA"] or n["errore"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,6 +1,6 @@
 # One command for "done": lint, then the full suite. test-fast is for the edit loop.
 # The golden tests need the sources in In/ (bash In/download_185.sh In In/manifest.tsv).
-.PHONY: check lint test-fast test eval
+.PHONY: check lint test-fast test eval eval-questions
 
 check: lint test
 
@@ -19,3 +19,9 @@ test:
 YEAR ?= 2025
 eval:
 	python3 tools/eval_checker.py $(YEAR)
+
+# Claude answering tests/evals/questions-<year>.tsv through the MCP server. Costs
+# tokens: run it after changing the server, its descriptions or the model.
+eval-questions:
+	python3 tools/build_site.py
+	python3 tools/eval_questions.py $(YEAR)

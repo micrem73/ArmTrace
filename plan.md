@@ -97,7 +97,7 @@ Started on 2025 before Phase 2 ends (2026-10-19): 2024 and 2025 are catalogued a
 
 **Done when:** the tables of the verified years load into the database, each row points to its source page, the printed totals match, and the maintainer has checked a sample against the source pages.
 
-## Phase 4: MCP server (M)
+## Phase 4: MCP server (M) (local version built 2026-12-30, `mcp_server/`)
 
 1. Implement a read-only MCP server over the database (M1, M2).
 2. Expose the schema and data dictionary as context (M3).

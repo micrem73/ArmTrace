@@ -202,7 +202,7 @@ def build(root, out):
         shutil.rmtree(out)
     shutil.copytree(WEB, out)
     db_path = out / DB_NAME
-    dst = sqlite3.connect(db_path)
+    dst = sqlite3.connect(db_path, uri=True)  # ATTACH takes the read-only file: URI
     dst.executescript(SCHEMA)
     for year, path in years.items():
         copy_rows(dst, year, path)

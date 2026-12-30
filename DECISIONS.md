@@ -977,3 +977,19 @@ Chosen on the review page (one choice per point, from the source pages and the f
   their authorisation (`riga_autorizzazione`; 2,2 of 6 billion would have none);
   "outside EU/NATO" is B4's own area plus the United States and Canada by name; the Dogane
   area codes 1-3 are not used, the report prints no legend for them.
+
+## 2026-12-30 MCP server: a local version first
+
+- **Built for local use, in `mcp_server/`** (maintainer: "Build it for local use and test it"), as
+  `plan.md` Phase 4 foresaw; the line of `CLAUDE.md` that kept the query server out is changed.
+  A public address waits for the results of the question set.
+- **One dependency, `mcp`** (the protocol's own Python SDK), used by the server and its tests only.
+- **SQLite itself refuses what is not a SELECT** (an authorizer on a read-only connection), not a
+  reading of the SQL text: a write hidden in a comment or a CTE is refused the same way.
+- **Warnings are computed from what the database already holds**: `column_def.sum_sql` (A1 `euro`:
+  385 M against 7,72 bn), `riga_autorizzazione` (MEF II, Israel: 6,3 M against 13,5 M, the
+  country being printed once per authorisation), `check_result` (printed totals that do not add up).
+- **Queries are not logged** (M7 stays open: retention policy).
+- **Drafts for the maintainer to correct**: `mcp_server/descrizioni.tsv` (22 tables), written from
+  the printed titles, this file and the 2025 data, not checked on the report's pages; and 30
+  questions (`tests/evals/questions-2025.tsv`). The acceptable error rate is not set.

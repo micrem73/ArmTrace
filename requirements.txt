@@ -19,5 +19,8 @@ pypdf>=6.0
 pymupdf>=1.24
 pandas>=2.0
 
+# mcp_server/ only: the protocol's own SDK. The import pipeline does not use it.
+mcp>=2.3,<3
+
 # Development only: lint for `make check` and the edit hook (ruff.toml).
 ruff>=0.17

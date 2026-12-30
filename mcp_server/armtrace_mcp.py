@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""ArmTrace MCP server: lets a Claude session question the database, read-only.
+
+    python3 tools/build_site.py                  # makes site/armtrace.sqlite
+    claude mcp add armtrace -- python3 "$PWD/mcp_server/armtrace_mcp.py"
+
+Reads the explorer's database (rows, `fonte`, `esempio`; tools/build_site.py), or the
+one given as the first argument, and descrizioni.tsv beside this file. Local (stdio).
+
+Three tools: `cerca` (which tables, which spellings), `descrivi` (what a table's rows and
+amounts mean), `interroga` (one SELECT, with its sources and warnings). A warning says
+what the database itself knows about the columns a query read: an amount whose plain sum
+is wrong (`column_def.sum_sql`), a country printed only on an authorisation's first row
+(`riga_autorizzazione`), a printed total that does not add up (`check_result`). It cannot
+tell that a query answers another question than the one asked. Queries are not logged.
+"""
+import csv
+import difflib
+import re
+import sqlite3
+import sys
+import time
+import unicodedata
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+HERE = Path(__file__).resolve().parent
+DB = HERE.parent / "site" / "armtrace.sqlite"
+DESCRIPTIONS = HERE / "descrizioni.tsv"
+EXPLORER = "https://micrem73.github.io/ArmTrace/#sql="
+
+MAX_ROWS, MAX_SECONDS, MAX_BYTES = 200, 5.0, 1_000_000
+ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
+           sqlite3.SQLITE_RECURSIVE}
+REFUSED_FUNCTIONS = {"load_extension", "zeroblob", "randomblob"}
+SUMS = {"sum", "total", "avg"}
+COUNTRY = re.compile(r"paese|nazione|utilizzatore_finale")
+SIMILAR = 0.74  # irak / iraq is 0.75
+
+INSTRUCTIONS = """\
+ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di armamenti.
+- Rispondi solo con ciò che restituisce `interroga`. Se i dati non bastano, dillo.
+- Prima di scrivere SQL usa `cerca`, poi `descrivi` sulle tabelle scelte.
+- Autorizzato (MAE), esportato (Dogane) e pagato (MEF) sono misure diverse: non sommarle,
+  e di' quale hai usato. Se la domanda è ambigua, chiedi o mostra le misure separate.
+- In ogni risposta mostra: anno, tabella, SQL, collegamento alla pagina, avvisi ricevuti.
+- Non aggiungere giudizi, cause o interpretazioni."""
+
+server = MCPServer("armtrace", instructions=INSTRUCTIONS)
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
+
+def connect():
+    db = sqlite3.connect(f"{DB.resolve().as_uri()}?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    return closing(db)
+
+
+def rows(db, sql, *args):
+    return [dict(r) for r in db.execute(sql, args)]
+
+
+def plain(text):
+    text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode()
+    return " ".join(text.lower().split())
+
+
+def similar(want, name):
+    name = plain(name)
+    return max(difflib.SequenceMatcher(None, want, part).ratio()
+               for part in [name, *re.findall(r"\w{4,}", name)]) >= SIMILAR
+
+
+def descriptions():
+    with open(DESCRIPTIONS, encoding="utf-8", newline="") as f:
+        lines = [line for line in f if not line.startswith("#")]
+    return {r.pop("tabella"): r for r in csv.DictReader(lines, delimiter="\t")}
+
+
+def tables(db):
+    return {r["tabella"]: r for r in rows(db, """
+        SELECT DISTINCT d.sql_table AS tabella, d.table_key AS codice, d.year AS anno,
+               v.caption AS titolo
+        FROM column_def d LEFT JOIN view_def v ON v.year = d.year AND v.table_key = d.table_key
+        ORDER BY d.sql_table, d.year""")}
+
+
+def columns(db, table):
+    return [r[1] for r in db.execute(f'PRAGMA table_info("{table}")')]
+
+
+@server.tool(annotations=READ_ONLY)
+def cerca(testo: str) -> dict[str, Any]:
+    """Trova le tabelle per titolo o contenuto, e come un paese, un'impresa o una banca è
+    scritto in ciascuna tabella. Una sola parola o un solo nome per volta."""
+    want = plain(testo)
+    if len(want) < 2:
+        raise ToolError("scrivi almeno due lettere")
+    about = descriptions()
+    with connect() as db:
+        same, near = {}, {}
+        for d in rows(db, "SELECT DISTINCT sql_table, col FROM column_def "
+                          "WHERE type IN ('text', 'carry') ORDER BY 1, 2"):
+            table, col = d["sql_table"], d["col"]
+            if not COUNTRY.search(col):
+                continue
+            for (name,) in db.execute(f'SELECT DISTINCT "{col}" FROM "{table}" '
+                                      f'WHERE "{col}" IS NOT NULL ORDER BY 1').fetchall():
+                if want in plain(name):
+                    same.setdefault(name, []).append(f"{table}.{col}")
+                elif len(name) < 60 and similar(want, name):
+                    near.setdefault(name, []).append(f"{table}.{col}")
+        found = [{"tabella": t, "codice": r["codice"], "titolo": r["titolo"],
+                  "misura": about.get(t, {}).get("misura")} for t, r in tables(db).items()
+                 if want in plain(" ".join([r["titolo"] or "", *about.get(t, {}).values()]))]
+        return {
+            "tabelle": sorted(found, key=lambda r: r["misura"] is None)[:40],
+            "paesi": same,
+            "nomi_simili_da_verificare": near,
+            "imprese": [r for r in rows(db, "SELECT id AS id_ditta, name AS nome FROM company")
+                        if want in plain(r["nome"])],
+            "banche": [r for r in rows(db, "SELECT id AS id_banca, name AS nome FROM bank")
+                       if want in plain(r["nome"])],
+        }
+
+
+@server.tool(annotations=READ_ONLY)
+def descrivi(tabella: str) -> dict[str, Any]:
+    """Che cosa contiene una tabella: titolo stampato, che cosa misura, colonne, quali importi
+    si possono sommare e come, esito dei controlli sui totali stampati, note, una riga e le
+    domande d'esempio che la usano."""
+    with connect() as db:
+        info = tables(db).get(tabella)
+        if not info:
+            raise ToolError(f"tabella sconosciuta: {tabella}; usa `cerca`")
+        key = (info["anno"], info["codice"])
+        cols = rows(db, "SELECT col AS colonna, type AS tipo, label_it AS etichetta, sum_sql "
+                        "FROM column_def WHERE sql_table = ? AND year = ? ORDER BY ordinal",
+                    tabella, info["anno"])
+        for c in cols:
+            rule = c.pop("sum_sql")
+            if c["tipo"] == "amount":
+                c["somma"] = f"sum({rule})" if rule else "nessuna regola di somma verificata"
+        return {
+            **info,
+            "descrizione": descriptions().get(tabella, "non ancora scritta: basati sul titolo"),
+            "colonne": cols, "tutte_le_colonne": columns(db, tabella),
+            "controlli": rows(db, "SELECT status AS esito, count(*) AS n FROM check_result "
+                                  "WHERE year = ? AND table_key = ? GROUP BY 1", *key),
+            "note": [r["text"] for r in rows(
+                db, "SELECT text FROM table_note WHERE year = ? AND table_key = ?", *key)],
+            "riga_esempio": rows(db, f'SELECT * FROM "{tabella}" LIMIT 1'),
+            "domande_esempio": [e for e in rows(db, "SELECT titolo, sql FROM esempio ORDER BY year, n")
+                                if re.search(rf"\b{tabella}\b", e["sql"]) and len(e["sql"]) < 1500],
+        }
+
+
+def warnings(db, sql, read, functions):
+    """What the database knows can go wrong with the columns this query read."""
+    def flat(text):  # one spelling: no aliases, no layout, no case
+        return re.sub(r"\b[a-z_]\w*\.", "", " ".join(text.split()).lower())
+
+    asked, out = flat(sql), []
+    defs = rows(db, "SELECT DISTINCT sql_table, col, type, sum_sql FROM column_def")
+    # A rule the query follows also reads other amounts (A1 `euro` reads `ammontare`).
+    applied = {(d["sql_table"], word) for d in defs
+               if d["sum_sql"] and d["sum_sql"] != d["col"] and flat(d["sum_sql"]) in asked
+               for word in re.findall(r"\w+", d["sum_sql"])}
+    for d in defs:
+        table, col, rule = d["sql_table"], d["col"], d["sum_sql"]
+        if (table, col) not in read:
+            continue
+        if d["type"] == "amount" and functions & SUMS and rule != col \
+                and (table, col) not in applied:
+            if not rule:
+                out.append(f"{table}.{col}: nessuna regola di somma verificata per questa colonna")
+            else:
+                out.append(f"{table}.{col}: la somma semplice è sbagliata; usa sum({rule})")
+        if (COUNTRY.search(col) and "riga_autorizzazione" not in asked
+                and "riga_autorizzazione" in columns(db, table)):
+            (n,) = db.execute(
+                f'SELECT count(*) FROM "{table}" t JOIN "{table}" a ON a.year = t.year '
+                f'AND a.row_ord = t.riga_autorizzazione '
+                f'WHERE t."{col}" IS NULL AND a."{col}" IS NOT NULL').fetchone()
+            if n:
+                out.append(f"{table}.{col}: vuota in {n} righe, è stampata solo sulla riga che apre "
+                           "l'autorizzazione; filtrarla da sola perde righe. Unisci la tabella a sé "
+                           "stessa (a.year = t.year AND a.row_ord = t.riga_autorizzazione) e usa "
+                           f"coalesce(t.{col}, a.{col})")
+    for table in sorted({t for t, _ in read}):
+        for r in rows(db, "SELECT DISTINCT c.table_key, c.check_name, c.printed, c.computed "
+                          "FROM check_result c JOIN column_def d USING (year, table_key) "
+                          "WHERE d.sql_table = ? AND c.status IN ('FAIL', 'PRINT')", table):
+            out.append(f"{r['table_key']}: un totale stampato non torna ({r['check_name']}: "
+                       f"stampato {r['printed']}, somma delle righe {r['computed']})")
+    return out
+
+
+def run(sql):
+    """(rows, truncated, columns read, functions used) of one SELECT, or a refusal."""
+    read, functions = set(), set()
+
+    def authorize(action, a, b, *_):
+        if action not in ALLOWED:
+            return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_READ:
+            read.add((a, b))
+        if action == sqlite3.SQLITE_FUNCTION:
+            functions.add(b.lower())
+            if b.lower() in REFUSED_FUNCTIONS:
+                return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    with connect() as db:
+        if hasattr(db, "setlimit"):  # Python 3.11
+            db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_BYTES)
+        stop = time.monotonic() + MAX_SECONDS
+        db.set_progress_handler(lambda: time.monotonic() > stop, 10_000)
+        db.set_authorizer(authorize)
+        try:
+            cursor = db.execute(sql)
+            got = cursor.fetchmany(MAX_ROWS + 1)
+        except (sqlite3.Error, sqlite3.Warning, ValueError) as e:
+            raise ToolError(f"query rifiutata: {e}") from None
+        names = []  # two columns of one name (a join) must both reach the reader
+        for (name, *_) in cursor.description or ():
+            n = sum(x == name or x.startswith(f"{name}#") for x in names)
+            names.append(f"{name}#{n + 1}" if n else name)
+        return ([dict(zip(names, r)) for r in got[:MAX_ROWS]], len(got) > MAX_ROWS,
+                read, functions)
+
+
+@server.tool(annotations=READ_ONLY)
+def interroga(sql: str) -> dict[str, Any]:
+    """Esegue una sola SELECT (SQLite). Restituisce righe, SQL eseguito, fonti, avvisi e il
+    collegamento per rieseguirla nell'esploratore. Se le righe non sono aggregate includi
+    source_file e pdf_page, per avere il collegamento alla pagina di ognuna."""
+    got, truncated, read, functions = run(sql)
+    with connect() as db:
+        url = {r["file"]: r["url"] for r in rows(db, "SELECT file, url FROM fonte")}
+        for r in got:
+            if r.get("source_file") in url and r.get("pdf_page"):
+                r["pagina_url"] = f"{url[r['source_file']]}#page={r['pdf_page']}"
+        known, sources = tables(db), []
+        for table in sorted({t for t, _ in read} & set(known)):
+            for r in rows(db, f'SELECT year, source_file, min(pdf_page) AS da, max(pdf_page) AS a '
+                              f'FROM "{table}" GROUP BY 1, 2'):
+                sources.append({"tabella": table, "codice": known[table]["codice"],
+                                "anno": r["year"], "titolo": known[table]["titolo"],
+                                "pagine_pdf": [r["da"], r["a"]],
+                                "url": f"{url[r['source_file']]}#page={r['da']}"})
+        notes = warnings(db, sql, read, functions)
+    if all(v is None for r in got for v in r.values()):
+        notes.insert(0, "nessun dato: il nome può essere scritto in altro modo; controlla con "
+                        "`cerca` prima di dire che non c'è")
+    if truncated:
+        notes.insert(0, f"solo le prime {MAX_ROWS} righe: aggrega o filtra")
+    return {"righe": got, "sql": sql, "fonti": sources, "avvisi": notes,
+            "esploratore": EXPLORER + quote(sql, safe="")}
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        DB = Path(sys.argv[1])
+    if not DB.exists():
+        sys.exit(f"{DB}: manca; esegui python3 tools/build_site.py")
+    server.run("stdio")
