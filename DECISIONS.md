@@ -1015,3 +1015,19 @@ Chosen on the review page (one choice per point, from the source pages and the f
   client has the instructions and nothing else.
 - **Not caught**: counts and percentages (only amounts of money are read), an answer with no
   link to a report, figures returned to a subagent.
+
+## 2026-12-30 MCP: linking licences to Customs rows
+
+- **Fourth tool, `collega`** (MAE A1 against Dogane M, one company): grades agreed with the
+  maintainer, none "certain", as no licence number is printed in both. forte: same amount and
+  currency, same material text; probabile: same amount, one text the cut start (20 characters
+  or more) of the other; debole: only the amount or only the text. Compared as words, so case
+  and punctuation do not count.
+- **2025 rows**: 1631 forte, 191 probabile, 1416 debole, 3007 none, of 6245. Not checked on the
+  pages. Licences of earlier years are not in the database.
+- **Work never passes customs** (maintainer): a licence that includes it is used up with less
+  in Customs than authorised. `collega` flags the items whose amount covers a SERVIZI item
+  (`mae_a1.tipo` 03; the four codes' quantities equal Tabella 12's), and the instructions say
+  that a lower export does not mean an open licence. Work written only in the description of
+  another type (4 rows of type 01 say SERVIZI) is not flagged.
+- **Banks left out**: MEF prints no material; A1 and M print no country. Company and amount only.

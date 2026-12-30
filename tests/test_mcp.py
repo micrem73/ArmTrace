@@ -210,7 +210,55 @@ def test_describe_and_its_text(database):
     assert all(all(r.values()) for r in about.values())
 
 
-def test_a_client_sees_three_read_only_tools():
+def test_licences_and_customs_rows_are_linked_with_a_stated_degree():
+    got = srv.collega(134)  # RWM Italia
+    assert got["impresa"] == "RWM ITALIA S.P.A."
+    assert sum(got["righe_dogane_per_grado"].values()) == got["righe_dogane"] > 0
+    order = [r["grado"] for r in got["collegamenti"]]
+    assert order == sorted(order, key=list(srv.GRADES).index) and order[0] == "forte"
+    for r in got["collegamenti"]:
+        same_amount = (r["dogane_ammontare"], r["dogane_valuta"]) == (r["mae_ammontare"], r["mae_valuta"])
+        same_text = srv.words(r["dogane_materiale"]) == srv.words(r["mae_materiale"])
+        if r["grado"] in ("forte", "probabile"):
+            assert same_amount and same_text == (r["grado"] == "forte"), r
+        else:
+            assert same_amount != same_text, r
+        assert "#page=" in r["dogane_pagina_url"] and "#page=" in r["mae_pagina_url"]
+    assert "non è un numero di licenza" in got["avvisi"][0]
+    only = srv.collega(134, "debole")
+    assert {r["grado"] for r in only["collegamenti"]} == {"debole"}
+    assert only["righe_dogane_per_grado"] == got["righe_dogane_per_grado"]
+    with pytest.raises(ToolError, match="sconosciuta"):
+        srv.collega(999999)
+    with pytest.raises(ToolError, match="grado"):
+        srv.collega(134, "certo")
+
+
+def test_work_in_a_licence_is_said_as_it_never_passes_customs(database):
+    # A1 `tipo` is Tabella 12's tipologia, as its quantities show: 03 is SERVIZI.
+    by_type = dict(rows(database, "SELECT tipo, sum(qta) FROM mae_a1 WHERE tipo IS NOT NULL GROUP BY 1"))
+    printed = dict(rows(database, "SELECT tipologia, numero_parti FROM mae_t12 WHERE anno = '2025'"))
+    assert [by_type[t] for t in ("01", "02", "03", "04")] == [
+        printed[k] for k in ("MATERIALI", "TECNOLOGIE", "SERVIZI", "RICAMBI")]
+    (firm,), = rows(database, "SELECT a.id_ditta FROM mae_a1 a JOIN dog_a1c2_m m USING (year, id_ditta) "
+                              "WHERE a.tipo = '03' AND a.materiale_oggetto_del_contratto = "
+                              "m.materiale_oggetto_del_contratto LIMIT 1")
+    got = srv.collega(firm)
+    assert any(r["mae_comprende_servizi"] for r in got["collegamenti"])
+    assert any("non passa in dogana" in a for a in got["avvisi"])
+    assert "non passa in dogana" in " ".join(srv.INSTRUCTIONS.split())
+
+
+def test_a_cut_description_is_similar_and_a_short_one_is_not():
+    long = "ANELLO DI SOSPENSIONE PER BOMBA MK82/83"
+    assert srv.grade(True, long, long.lower()) == "forte"
+    assert srv.grade(True, long, long[:25]) == "probabile"
+    assert srv.grade(True, long, "ANELLO") == "debole"
+    assert srv.grade(False, long, long) == "debole"
+    assert srv.grade(False, long, long[:25]) is None
+
+
+def test_a_client_sees_four_read_only_tools():
     async def talk():
         async with Client(srv.server) as client:
             tools = (await client.list_tools()).tools
@@ -218,7 +266,7 @@ def test_a_client_sees_three_read_only_tools():
             bad = await client.call_tool("interroga", {"sql": "DELETE FROM mae_b1"})
             return tools, good, bad
     tools, good, bad = asyncio.run(talk())
-    assert {t.name for t in tools} == {"cerca", "descrivi", "interroga"}
+    assert {t.name for t in tools} == {"cerca", "descrivi", "interroga", "collega"}
     assert all(t.annotations.read_only_hint for t in tools)
     (row,) = good.structured_content["righe"]
     assert row["n"] == 88 and row["tabella_url"].endswith("#page=675")

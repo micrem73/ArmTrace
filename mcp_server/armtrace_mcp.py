@@ -7,7 +7,7 @@
 Reads the explorer's database (rows, `fonte`, `esempio`; tools/build_site.py), or the
 one given as the first argument, and descrizioni.tsv beside this file. Local (stdio).
 
-Three tools: `cerca` (which tables, which spellings), `descrivi` (what a table's rows and
+Four tools: `collega` (Customs rows against licence rows, with a degree), `cerca` (which tables, which spellings), `descrivi` (what a table's rows and
 amounts mean), `interroga` (one SELECT, with its sources and warnings). A warning says
 what the database itself knows about the columns a query read: an amount whose plain sum
 is wrong (`column_def.sum_sql`), a country printed only on an authorisation's first row
@@ -18,6 +18,7 @@ question than the one asked. Queries are not logged.
 """
 import csv
 import difflib
+import functools
 import re
 import sqlite3
 import sys
@@ -49,11 +50,19 @@ COUNTRY = re.compile(r"paese|nazione|utilizzatore_finale")
 NOT_A_COUNTRY = "PAESI NATO"  # printed where a country would be, at times with "(*)"
 TRANSACTION = "Importo Transazione"  # the causale of the sale itself
 SIMILAR = 0.74  # irak / iraq is 0.75
+# How surely a Customs row and a licence row are one contract (maintainer, 2026-12-30).
+GRADES = ("forte", "probabile", "debole", "nessuno")
+MAX_LINKS = 50  # a link is two descriptions and two addresses: more would not be read
+SERVICES = "03"  # mae_a1.tipo: Tabella 12's SERVIZI, by its quantities
+CUT = 20  # characters: a description that long, and the start of the other, is it cut short
 
 INSTRUCTIONS = """\
 ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di armamenti.
 - Rispondi solo con ciò che restituisce `interroga`. Se i dati non bastano, dillo.
 - Prima di scrivere SQL usa `cerca`, poi `descrivi` sulle tabelle scelte.
+- Per collegare autorizzazioni ed esportazioni di un'impresa usa `collega`, e di' il grado.
+- Il lavoro compreso in un'autorizzazione (servizi, `tipo` 03 in mae_a1) non passa in dogana:
+  un esportato inferiore all'autorizzato non dice che la licenza sia ancora aperta.
 - Autorizzato (MAE), esportato (Dogane) e pagato (MEF) sono misure diverse: non sommarle,
   e di' quale hai usato. Se la domanda è ambigua, chiedi o mostra le misure separate.
 - "Quanto si è esportato" (in un paese, da un'impresa) è ambiguo: mostra le esportazioni
@@ -310,6 +319,82 @@ def run(sql):
             names.append(f"{name}#{n + 1}" if n else name)
         return ([dict(zip(names, r)) for r in got[:MAX_ROWS]], len(got) > MAX_ROWS,
                 read, functions)
+
+
+@functools.lru_cache(maxsize=20_000)  # one description is compared with every other
+def words(text):
+    return " ".join(re.findall(r"[a-z0-9]+", plain(text or "")))
+
+
+def grade(same_amount, a, b):
+    """forte: amount and description; probabile: amount and a description cut short;
+    debole: only the amount or only the description; None: neither."""
+    a, b = words(a), words(b)
+    same = bool(a) and a == b
+    if same_amount and same:
+        return "forte"
+    if same_amount and min(len(a), len(b)) >= CUT and (a.startswith(b) or b.startswith(a)):
+        return "probabile"
+    return "debole" if same_amount or same else None
+
+
+@server.tool(annotations=READ_ONLY)
+def collega(id_ditta: int, grado: str | None = None) -> dict[str, Any]:
+    """Collega le esportazioni delle Dogane di un'impresa (tabella M) alle voci delle sue
+    autorizzazioni (MAE A1), per importo del contratto e descrizione del materiale, con un
+    grado: forte, probabile, debole. È un indizio, non un legame stampato. `id_ditta` viene
+    da `cerca`."""
+    if grado and grado not in GRADES[:3]:
+        raise ToolError(f"grado sconosciuto: {grado}; usa {', '.join(GRADES[:3])}")
+    with connect() as db:
+        name = rows(db, "SELECT name FROM company WHERE id = ?", id_ditta)
+        if not name:
+            raise ToolError(f"impresa sconosciuta: {id_ditta}; usa `cerca`")
+        url = {r["file"]: r["url"] for r in rows(db, "SELECT file, url FROM fonte")}
+        # A1 prints an amount once, on the first item of the group it covers (riga_importo).
+        licences = rows(db, "SELECT a.year, a.source_file, a.pdf_page, coalesce(a.data, h.data) AS data, "
+                            "EXISTS (SELECT 1 FROM mae_a1 s WHERE s.year = a.year "
+                            f"AND s.riga_importo = a.riga_importo AND s.tipo = '{SERVICES}') AS servizi, "
+                            "a.materiale_oggetto_del_contratto AS materiale, h.ammontare, h.valuta "
+                            "FROM mae_a1 a LEFT JOIN mae_a1 h ON h.year = a.year AND h.row_ord = a.riga_importo "
+                            "WHERE a.id_ditta = ? ORDER BY a.year, a.row_ord", id_ditta)
+        customs = rows(db, "SELECT year, source_file, pdf_page, materiale_oggetto_del_contratto AS materiale, "
+                           "ammontare_in_valuta AS ammontare, codice_valuta AS valuta, "
+                           "stato_avanzamento_annuale_euro AS esportato "
+                           "FROM dog_a1c2_m WHERE id_ditta = ? ORDER BY year, row_ord", id_ditta)
+
+    def page(r):
+        return f"{url[r['source_file']]}#page={r['pdf_page']}"
+
+    count, found = dict.fromkeys(GRADES, 0), []
+    for c in customs:
+        graded = [(grade(c["ammontare"] is not None
+                         and (c["ammontare"], c["valuta"]) == (a["ammontare"], a["valuta"]),
+                         c["materiale"], a["materiale"]), a) for a in licences]
+        best = min((g for g, _ in graded if g), key=GRADES.index, default="nessuno")
+        count[best] += 1
+        same = [a for g, a in graded if g == best]
+        if same and grado in (None, best):
+            a = same[0]
+            found.append({
+                "grado": best, "candidati": len(same),
+                "dogane_materiale": c["materiale"], "dogane_ammontare": c["ammontare"],
+                "dogane_valuta": c["valuta"], "dogane_esportato_euro": c["esportato"],
+                "dogane_anno": c["year"], "dogane_pagina_url": page(c),
+                "mae_materiale": a["materiale"], "mae_ammontare": a["ammontare"],
+                "mae_valuta": a["valuta"], "mae_data": a["data"], "mae_anno": a["year"],
+                "mae_comprende_servizi": bool(a["servizi"]), "mae_pagina_url": page(a)})
+    found.sort(key=lambda r: GRADES.index(r["grado"]))
+    notes = ["Collegamento per indizi: in comune non è un numero di licenza ma importo e descrizione. "
+             "Di' sempre il grado; non sommare importi MAE e Dogane.",
+             "Il lavoro compreso in una licenza (servizi) non passa in dogana: con "
+             "`mae_comprende_servizi` la licenza può essere esaurita anche se le Dogane segnano meno.",
+             "Con più candidati (`candidati` > 1) è mostrato il primo. Senza collegamento può essere "
+             "una licenza di un anno che il database non ha."]
+    if len(found) > MAX_LINKS:
+        notes.append(f"solo i primi {MAX_LINKS} di {len(found)} collegamenti: filtra per grado")
+    return {"impresa": name[0]["name"], "righe_dogane": len(customs),
+            "righe_dogane_per_grado": count, "collegamenti": found[:MAX_LINKS], "avvisi": notes}
 
 
 def link(got, sources, url):

@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT))
 from lib import layout  # noqa: E402
 
 TIMEOUT = 600
-TOOLS = ",".join(f"mcp__armtrace__{t}" for t in ("cerca", "descrivi", "interroga"))
+TOOLS = ",".join(f"mcp__armtrace__{t}" for t in ("cerca", "descrivi", "interroga", "collega"))
 NUMBER = re.compile(r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?|\d+(?:[.,]\d+)?)"
                     r"\s*(?:di\s+)?(miliard\w*|mld|mrd|milion\w*|mln|mio|mila)?", re.I)
 _FIGURE = r"\d+(?:[.,]\d+)*(?:\s*(?:di\s+)?(?:miliard\w*|mld|mrd|milion\w*|mln|mio)\b)?"

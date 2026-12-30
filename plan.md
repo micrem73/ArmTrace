@@ -113,7 +113,7 @@ Started on 2025 before Phase 2 ends (2026-10-19): 2024 and 2025 are catalogued a
 2. Descriptions for every extracted table (22 of 151 written at the start).
 3. Done: warnings computed by the server: `PAESI NATO` counted, extensions summed, causali mixed.
 4. Done: totals computed by queries, and the unsupported-amount check on live answers (Claude Code only), not only in the eval.
-5. A tool that links authorisation, Customs and bank rows, with a stated degree of certainty (company and amount only: a heuristic).
+5. Done for authorisation and Customs rows (`collega`: company, contract amount, material; forte, probabile, debole). Not for bank rows: MEF prints no material, and neither MAE A1 nor Dogane M prints a country.
 6. Load 2022–2024 into the database.
 7. A shared country id.
 
