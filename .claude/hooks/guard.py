@@ -8,13 +8,14 @@
     guard.py post   PostToolUse on Edit/Write: lint the edited .py file (ruff.toml).
     guard.py stop   Stop: if mcp_server/ or its test has uncommitted changes, however
                     made, lint them and run the server's tests. If the answer has a table
-                    column linking report pages of two authorities (MAE, DOG, MEF), send
-                    it back.
+                    column linking report pages of two authorities (MAE, DOG, MEF), or states
+                    an amount that no query of the armtrace server returned, send it back.
 
 Exit 2 blocks the tool call (pre) or hands the message back to Claude (post).
 Writes through Bash are not seen here; the scripts that own In/ and Out/ use Bash.
 """
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -108,10 +109,64 @@ def tables_apart(event):
     return 0
 
 
+def computed_by_queries(event):
+    """Sends back an answer on the reports that states an amount no query of the
+    conversation returned: invented, or summed by Claude itself."""
+    text = answer(event)
+    if "documenti.camera.it" not in text:
+        return 0
+    try:
+        lines = Path(event["transcript_path"]).read_text(encoding="utf-8").splitlines()
+    except (KeyError, OSError):
+        return 0
+    entries = [json.loads(line) for line in lines]
+    asked, said = set(), []
+    for entry in entries:
+        content = (entry.get("message") or {}).get("content")
+        blocks = content if isinstance(content, list) else []
+        asked |= {b["id"] for b in blocks
+                  if b.get("type") == "tool_use" and b["name"].startswith("mcp__armtrace__")}
+        if entry.get("type") == "user" and not entry.get("isMeta"):  # what the person wrote
+            said += [content] if isinstance(content, str) else [
+                b["text"] for b in blocks if b.get("type") == "text"]
+    if not asked:
+        return 0
+    sys.path.insert(0, str(ROOT))
+    from tools.eval_questions import tool_results, unsupported
+    results = []
+    for entry in entries:
+        content = (entry.get("message") or {}).get("content")
+        if isinstance(content, list):
+            mine = [b for b in content if b.get("tool_use_id") in asked]
+            results += tool_results([{"message": {"content": mine}}])
+    try:
+        results = [whole(r) for r in results]
+    except (OSError, ValueError):
+        return 0  # a saved result that cannot be read back: no ground to say anything
+    missing = unsupported(text, results + said)
+    if missing:
+        print("Importi che nessuna query ha restituito: " + "; ".join(missing) + ". Ricavali con "
+              "`interroga` (somme e differenze le fa SQL) oppure toglili.", file=sys.stderr)
+        return 2
+    return 0
+
+
+def whole(result):
+    """A tool result too long for the transcript, read from the file it was saved to."""
+    saved = re.search(r"saved to:? (/\S+?\.(?:txt|json))", result)
+    if not saved:
+        return result
+    text = Path(saved[1]).read_text(encoding="utf-8")
+    loaded = json.loads(text)
+    if isinstance(loaded, list):
+        return json.dumps([json.loads(block["text"]) for block in loaded])
+    return text
+
+
 def stop(event):
     if event.get("stop_hook_active"):  # already sent back once: do not loop
         return 0
-    return tables_apart(event) or server_checks()
+    return tables_apart(event) or computed_by_queries(event) or server_checks()
 
 
 def server_checks():

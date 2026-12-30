@@ -1,5 +1,7 @@
 """The MCP server on the database in the repo: refusals, warnings, sources (specs.md M2-M6)."""
 import asyncio
+import importlib.util
+import json
 import re
 import sqlite3
 import time
@@ -266,6 +268,47 @@ def test_a_figure_the_model_computed_makes_the_answer_wrong():
     assert eval_questions.verdict(q, right, []) == "ok"
     assert eval_questions.verdict(q, right, ["1.749.670.218,83"]) == "SBAGLIATA"
     assert eval_questions.verdict({"tipo": "assente", "atteso": ""}, "Non c'è.", ["5,00"]) == "SBAGLIATA"
+
+
+def transcript(tmp_path, *results, said="Quanto?"):
+    """A Claude Code transcript: the question, then one armtrace call per result."""
+    lines = [{"type": "user", "message": {"content": said}}]
+    for i, (tool, result) in enumerate(results):
+        lines += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": str(i), "name": tool}]}},
+                  {"type": "user", "message": {"content": [
+                      {"type": "tool_result", "tool_use_id": str(i), "content": [{"type": "text", "text": result}]}]}}]
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return str(path)
+
+
+def test_a_live_answer_with_a_figure_no_query_returned_is_sent_back(tmp_path, capsys):
+    spec = importlib.util.spec_from_file_location("guard", build_site.ROOT / ".claude" / "hooks" / "guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    link = "[p. 675](https://documenti.camera.it/x.pdf#page=675)"
+    query = ("mcp__armtrace__interroga", '{"righe": [{"a": 1658537470.61, "b": 91132748.22}]}')
+
+    def check(answer, *results, **kw):
+        event = {"transcript_path": transcript(tmp_path, *results, **kw), "last_assistant_message": answer}
+        return guard.computed_by_queries(event)
+
+    assert check(f"In tutto € 1.658.537.470,61 {link}", query) == 0
+    assert check(f"In tutto € 1.749.670.218,83 {link}", query) == 2
+    assert "1.749.670.218,83" in capsys.readouterr().err
+    # The person's own figure may be quoted back.
+    assert check(f"Non sono € 5.000.000,00 {link}", query, said="Sono € 5.000.000,00?") == 0
+    # Work on the code, with no query of the server, or no link to a report, is left alone.
+    assert check(f"In tutto € 7,00 {link}", ("Bash", "")) == 0
+    assert check("La regola dà € 7,00", query) == 0
+    # A result too long for the transcript is read from the file it was saved to.
+    saved = tmp_path / "result.txt"
+    saved.write_text(json.dumps([{"type": "text", "text": '{"righe": [{"a": 12345.67}]}'}]), encoding="utf-8")
+    long = ("mcp__armtrace__interroga", f"Error: result too large. Output has been saved to {saved}.")
+    assert check(f"€ 12.345,67 {link}", long) == 0
+    # Saved and gone: nothing can be said, so nothing is.
+    saved.unlink()
+    assert check(f"€ 12.345,67 {link}", long) == 0
 
 
 def test_the_instructions_leave_sums_to_sql_and_missing_years_alone():

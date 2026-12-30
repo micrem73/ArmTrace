@@ -1003,3 +1003,13 @@ Chosen on the review page (one choice per point, from the source pages and the f
   destinations as B1 prints them, `PAESI NATO` among them, and keeps that warning.
 - **Not caught**: global licences (MAE N, O, P) read beside extensions, whose titles do not
   say export or import; a country count made without `count(DISTINCT ...)`.
+
+## 2026-12-30 Amounts in live answers are checked by the Stop hook
+
+- **`guard.py stop` sends back an answer** that links report pages and states an amount that no
+  armtrace query of the conversation returned, using the eval's own `unsupported`. The person's
+  own figures are not flagged. Once only: the second answer passes.
+- **In Claude Code in this repository only**: an MCP server never sees the answer, so another
+  client has the instructions and nothing else.
+- **Not caught**: counts and percentages (only amounts of money are read), an answer with no
+  link to a report, figures returned to a subagent.
