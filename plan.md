@@ -107,6 +107,18 @@ Started on 2025 before Phase 2 ends (2026-10-19): 2024 and 2025 are catalogued a
 
 **Done when:** an MCP client can list the schema, run a valid query and receive rows with their sources, and every unsafe statement in the test set is rejected.
 
+### Reliability of the MCP server (from use, 2026-12-30), in order of use
+
+1. Done: test questions from real cases (negative balance, `PAESI NATO` counted as a country, extensions beside new licences, an earlier year in a comparison table).
+2. Descriptions for every extracted table (22 of 151 written at the start).
+3. Warnings computed by the server: `PAESI NATO` counted, extensions summed, causali mixed.
+4. Totals computed by queries, and the unsupported-amount check on live answers, not only in the eval.
+5. A tool that links authorisation, Customs and bank rows, with a stated degree of certainty (company and amount only: a heuristic).
+6. Load 2022–2024 into the database.
+7. A shared country id.
+
+No step checks the sentences the model writes around the figures: that stays with the test questions and a person's reading.
+
 ## Phase 5: LLM layer (L)
 
 1. Write the system prompt and query loop: question to SQL, execution through the MCP server, presentation of results (L1).

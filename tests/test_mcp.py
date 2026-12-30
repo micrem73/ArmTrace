@@ -297,3 +297,54 @@ def test_a_column_that_mixes_sources_is_found_by_its_links(database):
                                        database) == []
     # Outside a table, or with no link to a report page, nothing to say.
     assert eval_questions.mixed_tables(f"MAE {base} e MEF.\n| MAE/A2 |\n| MEF/AA2 |\n", database) == []
+
+
+def total(database, table, column, where="1"):
+    ((got,),) = rows(database, f"SELECT round(sum({column}), 2) FROM {table} WHERE {where}")
+    return got
+
+
+# "Stesse cifre, non sommare": each pair a description calls a restatement, by its totals.
+def restatements():
+    money = "importi_segnalati + 0"
+    pairs = [(("mae_a3", "valore_euro"), ("mae_a2", "valore_euro")),
+             (("mae_f2", "valore_euro"), ("mae_g1", "valore_euro")),
+             (("mae_g2", "valore_euro"), ("mae_g1", "valore_euro")),
+             (("mae_m1", "valore_in_euro"), ("mae_m2", "valore_in_euro"))]
+    pairs += [((f"mae_{a}", "valore_in_euro", "movimentazioni = 'EX'"),
+               (f"mae_{a[0]}2", "valore_in_euro", "movimentazioni = 'EX'")) for a in ("n1", "o1", "p1")]
+    pairs += [(("mae_t16", col), (f"mae_{t}2", "valore_in_euro", "movimentazioni = 'EX'"))
+              for col, t in (("lgp", "n"), ("lgt", "o"), ("agt", "p"))]
+    value = "stato_avanzamento_annuale_euro"
+    for base, sums in (("dog_a1c2_m", ("m1", "m2")), ("dog_a1c2_n", ("n1", "n2")), ("dog_a1c2_o", ("o1", "o2")),
+                       ("dog_a1c2_p", ("p1", "p2")), ("dog_a1c2_mappendice", ("m1appendice", "m2appendice")),
+                       ("dog_a1c2_oappendice", ("o1appendice", "o2appendice"))):
+        pairs += [((f"dog_a1c2_{s}", value), (base, value)) for s in sums]
+    for base in ("n", "o", "oappendice"):
+        pairs += [((f"dog_a1c89_{base[0]}{k}{base[1:]}", value), (f"dog_a1c89_{base}", value)) for k in "12"]
+    pairs += [(("dog_a10quater_" + s, "valore_euro"), ("dog_a10quater_mt1", value)) for s in ("mt7", "mt13")]
+    pairs += [((f"dog_a11c5bis_mg{i + k}", "valore_euro"), (f"dog_a11c5bis_mg{i}", value))
+              for i in range(1, 7) for k in (6, 12)]
+    for t in ("bb", "cc", "dd"):
+        pairs += [((f"mef_{t}{k}", money), (f"mef_{t}", money)) for k in "12"]
+    both = "coalesce(importi_segnalati, 0) + coalesce(importi_accessori_segnalati, 0)"
+    for detail, by_country, by_company in (("ee1", "gg1", "ii1"), ("ff", "hh", "jj"), ("ff1", "hh1", "jj1")):
+        pairs += [((f"mef_{by_country}", "totale"), (f"mef_{detail}", both)),
+                  ((f"mef_{by_company}", "totale"), (f"mef_{detail}", both))]
+    pairs += [(("mef_rel_fg", "totale"), ("mef_fg", "totale")),
+              (("mef_rel_kk1", "totale_complessivo"), ("mef_kk1", "totale_complessivo")),
+              (("mef_rel_lgp", "importi"), ("mef_lgp", "importi")),
+              (("mef_rel_iaa", "vendita_incasso"), ("mef_iaa", "vendita_incasso")),
+              (("mef_ibb", "vendita_incasso"), ("mef_iaa", "vendita_incasso")),
+              (("mef_rel_ue", "totali"), ("mef_ue", "totale"))]
+    return pairs
+
+
+def test_tables_described_as_restating_one_another_do(database):
+    # Up to 10 cents is rounding. Tabella 16 prints France's LGP 54 euro short of N2 (transposed
+    # digits, both read as printed: 2025 vol. I p. 58, vol. II p. 186).
+    printed = {("mae_t16", "lgp"): -54.0}
+    wrong = [(a, b, x, y) for a, b in restatements()
+             for x, y in [(total(database, *a), total(database, *b))]
+             if abs(x - y - printed.get(a[:2], 0)) > 0.1]
+    assert wrong == []
