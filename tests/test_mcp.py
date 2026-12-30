@@ -217,6 +217,19 @@ def test_amounts_no_query_returned_are_listed():
     assert eval_questions.unsupported(added, results) == ["1.749.670.218,83", "1,75 miliardi"]
 
 
+def test_a_figure_the_model_computed_makes_the_answer_wrong():
+    q = {"tipo": "valore", "atteso": "1658537470.61"}
+    right = "UniCredit: € 1.658.537.470,61."
+    assert eval_questions.verdict(q, right, []) == "ok"
+    assert eval_questions.verdict(q, right, ["1.749.670.218,83"]) == "SBAGLIATA"
+    assert eval_questions.verdict({"tipo": "assente", "atteso": ""}, "Non c'è.", ["5,00"]) == "SBAGLIATA"
+
+
+def test_the_instructions_leave_sums_to_sql_and_missing_years_alone():
+    text = " ".join(srv.INSTRUCTIONS.split())
+    assert "Non calcolare tu" in text and "un anno che non è nel database" in text
+
+
 # What descrizioni.tsv states, checked on the data: a description that names what is not
 # there, or a rule the rows stop obeying (a new year), fails here.
 

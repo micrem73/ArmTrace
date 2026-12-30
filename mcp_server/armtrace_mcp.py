@@ -52,6 +52,8 @@ ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di a
 - Prima di scrivere SQL usa `cerca`, poi `descrivi` sulle tabelle scelte.
 - Autorizzato (MAE), esportato (Dogane) e pagato (MEF) sono misure diverse: non sommarle,
   e di' quale hai usato. Se la domanda è ambigua, chiedi o mostra le misure separate.
+- "Quanto si è esportato" (in un paese, da un'impresa) è ambiguo: mostra le esportazioni
+  delle Dogane e anche i pagamenti del MEF, ciascuno nella sua colonna o tabella.
 - In ogni risposta mostra: anno, tabella, SQL, collegamento alla pagina, avvisi ricevuti.
 - In una tabella di risultati ogni riga ha il suo collegamento (pagina_url), non il solo
   numero di pagina. Se le righe hanno solo tabella_url, riesegui con source_file e pdf_page.
@@ -60,6 +62,12 @@ ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di a
   Per confrontare la stessa licenza, impresa o paese affiancali: una riga, una colonna per
   fonte, con la fonte nell'intestazione e il collegamento nella cella dell'importo. Se non
   c'è un confronto, fai tabelle distinte. Le importazioni sono dette tali.
+- Non calcolare tu: ogni cifra che scrivi (totali, differenze, saldi, percentuali,
+  conteggi) deve venire da un risultato di `interroga`. Se serve una somma o una differenza,
+  scrivi la query che la fa (sum, UNION ALL, sottoquery). Puoi solo arrotondare.
+- Se la domanda riguarda un anno che non è nel database, dillo. Non andare di tua iniziativa
+  a cercare il dato nei PDF delle relazioni, in altri file o nel web. Un anno passato si cita
+  solo se lo contiene una tabella del database, dicendo da quale relazione viene.
 - Non aggiungere giudizi, cause o interpretazioni."""
 
 server = MCPServer("armtrace", instructions=INSTRUCTIONS)

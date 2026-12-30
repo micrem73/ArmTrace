@@ -116,6 +116,11 @@ def returned(results):
     return [abs(x) for x in found]
 
 
+def verdict(question, answer, missing):
+    """The score, and wrong whatever it says if an amount was not computed by a query."""
+    return "SBAGLIATA" if missing else score(question, answer)
+
+
 def unsupported(answer, results):
     """The amounts of money the answer states that no tool result holds: invented, or
     computed by the model (a sum it did itself). To 1 euro; 1 % when abbreviated."""
@@ -236,7 +241,7 @@ def main():
             answers = pool.map(lambda q: ask(q, config, work, args.model), asked)
             for q, (answer, results_seen, cost, error) in zip(asked, answers):
                 missing = unsupported(answer, results_seen)
-                row = {"id": q["id"], "tipo": q["tipo"], "esito": score(q, answer),
+                row = {"id": q["id"], "tipo": q["tipo"], "esito": verdict(q, answer, missing),
                        "sql": "si" if re.search(r"\bselect\b", answer, re.I) else "no",
                        "fonte": "si" if "documenti.camera.it" in answer else "no",
                        "costo": round(cost, 3), "importi_non_trovati": "; ".join(missing),
