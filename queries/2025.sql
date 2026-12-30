@@ -16,6 +16,7 @@
 -- 1. Dove vanno le autorizzazioni del 2025
 --    Il valore autorizzato per paese e la sua quota dell'anno. Un solo paese, con tre
 --    licenze, vale un terzo del totale.
+--    Ricalca la tabella MAE B1 della relazione: valori, incidenza e ordine sono stampati.
 SELECT paese_di_destinazione AS paese, autorizzazioni, valore_euro,
        round(100.0 * valore_euro / (SELECT sum(valore_euro) FROM mae_b1), 1) AS quota_pct,
        source_file, pdf_page
@@ -24,14 +25,22 @@ ORDER BY valore_euro DESC
 LIMIT 15;
 
 
--- 2. Quanto va fuori dall'Europa UE/NATO
---    Il valore autorizzato per area geografica, con le aree della tabella MAE B4.
-SELECT area_geografica AS area, count(*) AS paesi, sum(autorizzazioni) AS autorizzazioni,
-       round(sum(valore_euro)) AS valore_euro,
-       round(100.0 * sum(valore_euro) / (SELECT sum(valore_euro) FROM mae_b4), 1) AS quota_pct
-FROM mae_b4
-GROUP BY area_geografica
-ORDER BY valore_euro DESC;
+-- 2. Compensi di intermediazione: per quale paese, a quale impresa
+--    Le righe delle banche (MEF II) con causale "Compensi intermediazione", per paese
+--    utilizzatore e impresa. Nessuna tabella della relazione le riassume così: i
+--    riepiloghi le mettono insieme agli altri importi accessori.
+SELECT coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese,
+       c.name AS impresa, count(*) AS segnalazioni,
+       count(DISTINCT coalesce(t.numero_autorizzazione, a.numero_autorizzazione)) AS autorizzazioni,
+       round(sum(t.totale)) AS importo_euro,
+       min(t.source_file) AS source_file, min(t.pdf_page) AS pdf_page
+FROM mef_ii t
+LEFT JOIN mef_ii a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione
+LEFT JOIN company c ON c.id = t.id_ditta
+WHERE t.causale = 'Compensi intermediazione'
+GROUP BY 1, t.id_ditta
+ORDER BY importo_euro DESC
+LIMIT 20;
 
 
 -- 3. Autorizzato non è esportato
@@ -111,6 +120,8 @@ ORDER BY p.valore_euro DESC;
 -- 7. Le banche dell'export di armi
 --    Gli importi segnalati al Tesoro sulle esportazioni definitive (MEF AA), per banca,
 --    con la quota del totale.
+--    Ricalca la tabella MEF AA della relazione, che ha una riga per sportello; qui le righe
+--    di una banca sono sommate e la quota è calcolata.
 SELECT b.name AS banca, count(*) AS sportelli,
        round(sum(a.importi_segnalati)) AS importi_segnalati,
        round(100.0 * sum(a.importi_segnalati) / (SELECT sum(importi_segnalati) FROM mef_aa), 1) AS quota_pct,
@@ -122,63 +133,144 @@ ORDER BY importi_segnalati DESC
 LIMIT 15;
 
 
--- 8. Da dove arrivano i soldi
---    Le transazioni sulle esportazioni definitive (MEF II) per paese utilizzatore. Il
---    paese è stampato solo sulla riga che apre l'autorizzazione: riga_autorizzazione lo
---    porta alle righe che seguono (senza, 2,2 dei 6 miliardi resterebbero senza paese).
-SELECT coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese,
-       count(*) AS transazioni, count(DISTINCT t.id_ditta) AS imprese,
-       round(sum(t.totale)) AS incassato_euro
+-- 8. Chi incassa da quale paese
+--    Le transazioni sulle esportazioni definitive (MEF II) per impresa e paese
+--    utilizzatore: la relazione riassume i due separatamente (MEF AA1 per paese, AA2 per
+--    impresa), non le coppie. Il paese è stampato solo sulla riga che apre
+--    l'autorizzazione: riga_autorizzazione lo porta alle righe che seguono.
+SELECT c.name AS impresa,
+       coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese,
+       count(*) AS transazioni, round(sum(t.totale)) AS incassato_euro,
+       min(t.source_file) AS source_file, min(t.pdf_page) AS pdf_page
 FROM mef_ii t
-LEFT JOIN mef_ii a ON a.row_ord = t.riga_autorizzazione
+LEFT JOIN mef_ii a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione
+LEFT JOIN company c ON c.id = t.id_ditta
 WHERE t.causale = 'Importo Transazione'
-GROUP BY 1
+GROUP BY t.id_ditta, 2
 ORDER BY incassato_euro DESC
-LIMIT 15;
+LIMIT 20;
 
 
 -- 9. Scheda paese: Israele in tutte le fonti
---    Per un altro paese, cambiare il nome nella prima riga (in maiuscolo, come lo
---    stampano MAE e MEF). Israele: nessuna licenza nuova nel 2025, ma esportazioni
---    svolte, pagamenti segnalati e importazioni.
+--    Le righe dei riepiloghi per paese di MAE e Dogane e i pagamenti segnalati al Tesoro.
+--    Una tabella senza righe per il paese non compare (Israele: nessuna licenza di
+--    esportazione definitiva nel 2025). Le righe non vanno sommate: misurano cose diverse
+--    e possono sovrapporsi. Per un altro paese, cambiare il nome nella prima riga, in
+--    maiuscolo; attenzione che le Dogane scrivono alcuni nomi in modo diverso.
 WITH p(nome) AS (SELECT 'ISRAELE')
-SELECT 'MAE B1: autorizzazioni all''esportazione rilasciate nel 2025' AS dato,
+SELECT 'MAE B1: autorizzazioni all''esportazione definitiva' AS dato,
        autorizzazioni AS numero, valore_euro AS euro, source_file, pdf_page
   FROM mae_b1, p WHERE upper(paese_di_destinazione) = p.nome
 UNION ALL
-SELECT 'MAE N2: programmi intergovernativi, ' || movimentazioni,
-       spedizioni_nr, valore_in_euro, source_file, pdf_page
+SELECT 'MAE D: autorizzazioni all''esportazione temporanea', autorizzazioni, valore_euro, source_file, pdf_page
+  FROM mae_d, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'MAE G1: autorizzazioni all''importazione definitiva', autorizzazioni, valore_euro, source_file, pdf_page
+  FROM mae_g1, p WHERE upper(paese_di_provenienza) = p.nome
+UNION ALL
+SELECT 'MAE I: autorizzazioni all''importazione temporanea', autorizzazioni, valore_euro, source_file, pdf_page
+  FROM mae_i, p WHERE upper(paese_di_provenienza) = p.nome
+UNION ALL
+SELECT 'MAE M2: intermediazioni', num, valore_in_euro, source_file, pdf_page
+  FROM mae_m2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'MAE N2: licenze globali di progetto, ' || movimentazioni, spedizioni_nr, valore_in_euro, source_file, pdf_page
   FROM mae_n2, p WHERE upper(paese) = p.nome
 UNION ALL
-SELECT 'Dogane M2: esportazioni definitive svolte nel 2025',
-       numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+SELECT 'MAE O2: licenze globali di trasferimento, ' || movimentazioni, spedizioni_nr, valore_in_euro, source_file, pdf_page
+  FROM mae_o2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'MAE P2: autorizzazioni generali ' || tipologia || ', ' || movimentazioni, spedizioni_nr, valore_in_euro, source_file, pdf_page
+  FROM mae_p2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane M2: esportazioni definitive', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
   FROM dog_a1c2_m2, p WHERE upper(paese) = p.nome
 UNION ALL
-SELECT 'Dogane O2: importazioni definitive svolte nel 2025',
-       numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+SELECT 'Dogane M2 appendice: riesportazioni', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c2_m2appendice, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane N2: esportazioni temporanee', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c2_n2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane O2: importazioni definitive', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
   FROM dog_a1c2_o2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane O2 appendice: reimportazioni', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c2_o2appendice, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane P2: importazioni temporanee', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c2_p2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane N2: esportazioni temporanee, programmi intergovernativi', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c89_n2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane O2: importazioni definitive, programmi intergovernativi', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c89_o2, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane O2 appendice: reimportazioni, programmi intergovernativi', numero_operazioni_svolte, stato_avanzamento_annuale_euro, source_file, pdf_page
+  FROM dog_a1c89_o2appendice, p WHERE upper(paese) = p.nome
+UNION ALL
+SELECT 'Dogane MG13: licenze globali di progetto, esportazioni definitive', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a11c5bis_mg13, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'Dogane MG14: licenze globali di progetto, esportazioni temporanee', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a11c5bis_mg14, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'Dogane MG15: licenze globali di progetto, riesportazioni', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a11c5bis_mg15, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'Dogane MG16: licenze globali di progetto, importazioni definitive', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a11c5bis_mg16, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'Dogane MG17: licenze globali di progetto, importazioni temporanee', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a11c5bis_mg17, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'Dogane MG18: licenze globali di progetto, reimportazioni', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a11c5bis_mg18, p WHERE upper(paese_di_destinazione) = p.nome
+UNION ALL
+SELECT 'Dogane MT13: trasferimenti nell''UE con autorizzazioni globali', numero_operazioni_svolte, valore_euro, source_file, pdf_page
+  FROM dog_a10quater_mt13, p WHERE upper(paese_di_destinazione) = p.nome
 UNION ALL
 SELECT 'MEF GG: pagamenti su esportazioni definitive (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_gg t LEFT JOIN mef_gg a ON a.row_ord = t.riga_autorizzazione), p
+        FROM mef_gg t LEFT JOIN mef_gg a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
   WHERE paese = p.nome
+  GROUP BY paese
 UNION ALL
 SELECT 'MEF GG1: pagamenti su esportazioni temporanee (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_gg1 t LEFT JOIN mef_gg1 a ON a.row_ord = t.riga_autorizzazione), p
+        FROM mef_gg1 t LEFT JOIN mef_gg1 a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
   WHERE paese = p.nome
+  GROUP BY paese
 UNION ALL
 SELECT 'MEF HH: pagamenti su importazioni definitive (autorizzazioni)',
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
-        FROM mef_hh t LEFT JOIN mef_hh a ON a.row_ord = t.riga_autorizzazione), p
-  WHERE paese = p.nome;
+        FROM mef_hh t LEFT JOIN mef_hh a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
+  WHERE paese = p.nome
+  GROUP BY paese
+UNION ALL
+SELECT 'MEF HH1: pagamenti su importazioni temporanee (autorizzazioni)',
+       count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
+  FROM (SELECT t.*, coalesce(t.utilizzatore_finale, a.utilizzatore_finale) AS paese
+        FROM mef_hh1 t LEFT JOIN mef_hh1 a ON a.year = t.year AND a.row_ord = t.riga_autorizzazione), p
+  WHERE paese = p.nome
+  GROUP BY paese
+UNION ALL
+SELECT 'MEF UE: importazioni intracomunitarie (segnalazioni)', count(*), sum(totale), min(source_file), min(pdf_page)
+  FROM mef_ue, p WHERE upper(nazione_di_provenienza) = p.nome
+  GROUP BY nazione_di_provenienza
+UNION ALL
+SELECT 'MEF LGP: licenze globali di programma (segnalazioni)', count(*), sum(importi), min(source_file), min(pdf_page)
+  FROM mef_lgp, p WHERE upper(paese_utilizzatore) = p.nome
+  GROUP BY paese_utilizzatore;
 
 
 -- 10. I programmi intergovernativi della Difesa
 --    Chi li costruisce e con quali paesi (Difesa, annesso 4).
+--    Ricalca la tabella dell'annesso 4 della relazione, riga per riga.
 SELECT nr, programma, tipologia, paesi_partecipanti, ditte_italiane_partecipanti,
        source_file, pdf_page
 FROM difesa_4
