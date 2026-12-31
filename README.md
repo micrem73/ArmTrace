@@ -1,5 +1,9 @@
 # ArmTrace
 
+> **Disclaimer.** These answers come from automated processing, so they can contain errors,
+> including significant ones. Always check them against the official reports; no liability is
+> accepted for any use of this information.
+
 Italy's yearly reports on arms exports (Law 185/1990) as a database anyone can query:
 every table of the official PDFs as rows, each row linked to the page it comes from.
 
@@ -38,7 +42,18 @@ from the repo's folder:
 claude mcp add --scope user armtrace -- python3 "$PWD/mcp_server/armtrace_mcp.py"
 ```
 
-Then ask in any Claude Code session. How often it answers correctly: `make eval-questions`.
+Then ask in any Claude Code session, in Italian or another language. For example:
+
+- *Quale paese ha ricevuto il valore più alto di licenze di esportazione nel 2025, e quanto?*
+  (which country got the highest value of export licences, and how much?)
+- *Per RWM Italia nel 2025: quanto è stato autorizzato, quanto esportato e quanto pagato?*
+  (RWM Italia: how much was licensed, exported and paid?)
+- *Quanto è stato esportato in Kenya nel 2025 secondo le Dogane?*
+  (how much went to Kenya according to Customs?)
+- *Quale banca ha segnalato gli importi più alti sulle esportazioni nel 2025?*
+  (which bank reported the largest amounts on exports?)
+
+How often it answers correctly: `make eval-questions`.
 
 The database is also in the repo: `Out/2025/armtrace-2025.sqlite` (and `.sql`).
 Example questions are in `queries/2025.sql`.
