@@ -272,15 +272,23 @@ def split_cooperation(all_, coop):
         raise SystemExit(f"{missing} licenze di MAE A4 non si ritrovano in A1")
 
 
-def totals(db, year):
+def one_name(spelt, ident, printed):
+    """The name a nation goes by here: the first spelling met of its `id_nazione`, so B7's
+    over B6's and MEF II's. A label with no id (PAESI NATO) stays as printed."""
+    return spelt.setdefault(ident, printed) if ident else printed
+
+
+def totals(db, year, spelt=None):
     """(B7 {country: totals}, B6 {country: totals}); a B6 item is (programme, category)."""
+    spelt = {} if spelt is None else spelt
     out = []
     for table in ("mae_b7", "mae_b6"):
         countries, names, programme = {}, {}, None
         for r in query(db, f"SELECT * FROM {table} WHERE year = ? ORDER BY row_ord", year):
             if r["paese_di_destinazione"]:
-                names[r["riga_paese"]] = r["paese_di_destinazione"]
-                countries[r["paese_di_destinazione"]] = {
+                name = one_name(spelt, r["id_nazione"], r["paese_di_destinazione"])
+                names[r["riga_paese"]] = name
+                countries[name] = {
                     "n": int(r["n_aut"]), "value": cents(r["valore_euro"]), "items": set(),
                     "file": r["source_file"], "page": r["pdf_page"]}
                 programme = None
@@ -303,8 +311,9 @@ def check_totals(licences, countries, table):
                          f"per {money(have)}: l'incrocio non è ben posto")
 
 
-def payments(db, year):
+def payments(db, year, spelt=None):
     """Sales paid, per company, licence number and country (MEF II)."""
+    spelt = {} if spelt is None else spelt
     rows = query(db, "SELECT * FROM mef_ii WHERE year = ? ORDER BY row_ord", year)
     head = {r["row_ord"]: r for r in rows}
     paid, page = collections.Counter(), {}
@@ -312,7 +321,8 @@ def payments(db, year):
         h = head[r["riga_autorizzazione"]]
         if r["causale"] != mcp.TRANSACTION or h["numero_autorizzazione"] is None or h["id_ditta"] is None:
             continue
-        key = (h["id_ditta"], int(h["numero_autorizzazione"]), h["utilizzatore_finale"])
+        key = (h["id_ditta"], int(h["numero_autorizzazione"]),
+               one_name(spelt, h["id_nazione"], h["utilizzatore_finale"]))
         paid[key] += cents(r["totale"])
         page.setdefault(key, (r["source_file"], r["pdf_page"]))
     return [{"firm": f, "number": n, "country": c, "paid": v, "file": page[f, n, c][0],
@@ -382,7 +392,8 @@ def build(path, year):
     db.row_factory = sqlite3.Row
     licences = authorisations(db, "mae_a1", year)
     split_cooperation(licences, authorisations(db, "mae_a4", year))
-    b7, b6 = totals(db, year)
+    spelt = {}  # {id_nazione: name}: the witnesses are matched by nation, not by spelling
+    b7, b6 = totals(db, year, spelt)
     plain = [a for a in licences if not a["programme"]]
     coop = [a for a in licences if a["programme"]]
     check_totals(plain, b7, "MAE B7")
@@ -393,9 +404,11 @@ def build(path, year):
     both = {}
     for name in sorted({*b7, *b6}):
         both[name] = [c for c in (b7.get(name), b6.get(name)) if c]
-    pays = payments(db, year)
+    pays = payments(db, year, spelt)
     links, refused = payment_links(pays, licences, both, NEW_NUMBER[year])
     exported = customs(db, year, licences)
+    asked = {mcp.plain(r["name"]): spelt[r["id"]]
+             for r in query(db, "SELECT name, id FROM country_name") if r["id"] in spelt}
     url = {r["file"]: r["url"] for r in query(db, "SELECT file, url FROM fonte WHERE year = ?", year)}
     db.close()
 
@@ -473,7 +486,7 @@ def build(path, year):
     for r in out:
         del r["cents"]
     build.report = {"alone": alone, "links": links, "refused": refused, "licences": licences,
-                    "withdrawn": withdrawn, "payments": pays, "unlisted": many}
+                    "withdrawn": withdrawn, "payments": pays, "unlisted": many, "spellings": asked}
     return out
 
 
@@ -497,12 +510,18 @@ def report(rows):
             print(f"contraddizione: {x['operatore']} {x['data']} {x['euro']}: {x['prova']}")
 
 
+def name_of(paese):
+    """The name the rows use for a country asked by any spelling the reports print."""
+    spellings = getattr(build, "report", {}).get("spellings", {})
+    return mcp.plain(spellings.get(mcp.plain(paese), paese))
+
+
 def select(rows, paese=None, numero=None, materiale=None, azienda=None):
-    """The rows that meet every filter given. A country is met by its whole name, linked or
-    among the possible ones; material and company by a part of their text."""
+    """The rows that meet every filter given. A country is met by any of its whole names,
+    linked or among the possible ones; material and company by a part of their text."""
     out = []
     for r in rows:
-        if paese and mcp.plain(paese) not in map(mcp.plain, [r["paese"], *r["paesi_possibili"].split(", ")]):
+        if paese and name_of(paese) not in map(mcp.plain, [r["paese"], *r["paesi_possibili"].split(", ")]):
             continue
         if numero and str(numero) not in r["numero_mef"].split():
             continue
@@ -516,7 +535,7 @@ def select(rows, paese=None, numero=None, materiale=None, azienda=None):
 
 def unlisted(paese):
     """Licences not determined that could be of this country but do not name it."""
-    return sum(mcp.plain(paese) in map(mcp.plain, can) for can in build.report["unlisted"])
+    return sum(name_of(paese) in map(mcp.plain, can) for can in build.report["unlisted"])
 
 
 def show(rows, chosen, args):

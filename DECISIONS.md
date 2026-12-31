@@ -1095,5 +1095,6 @@ Chosen on the review page (one choice per point, from the source pages and the f
   id, every printed spelling and the columns carrying the id; the instructions, the
   descriptions and the unfilled-country warning say to filter and join by `id_nazione`.
 - A spelling of the same nation (`Kenia`) is now a certain match, not a "similar name".
-- Not changed: `tools/licence_countries.py` still compares names (2025: MEF II, B7 and B6
-  spell their common nations alike).
+- `tools/licence_countries.py` matches B7, B6 and MEF II by `id_nazione` too, and `--paese`
+  takes any printed spelling (maintainer, 2026-12-31). Its rows keep B7's names; on 2025
+  the output is byte for byte the same.

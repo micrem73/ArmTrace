@@ -126,6 +126,21 @@ def test_only_licences_a_country_can_still_take_are_said_to_be_unlisted(rows):
     assert 0 < lc.unlisted("Francia") < many
 
 
+def test_a_country_spelled_another_way_is_still_the_same_country(rows, tmp_path):
+    other = tmp_path / "armtrace.sqlite"
+    other.write_bytes(DB.read_bytes())
+    with lc.sqlite3.connect(other) as db:  # as if MEF II spelled every country its own way
+        changed = db.execute("UPDATE mef_ii SET utilizzatore_finale = 'MEF ' || utilizzatore_finale "
+                             "WHERE id_nazione IS NOT NULL AND utilizzatore_finale IS NOT NULL").rowcount
+    assert changed > 100
+    assert lc.build(other, 2025) == rows
+
+
+def test_a_country_is_chosen_by_any_of_its_spellings(rows):
+    assert lc.select(rows, paese="Regno Unito")
+    assert lc.select(rows, paese="gran bretagna") == lc.select(rows, paese="Regno Unito")
+
+
 def guard_in(tmp_path):
     """The hooks, reading a licence table of our own."""
     spec = importlib.util.spec_from_file_location("guard", ROOT / ".claude" / "hooks" / "guard.py")
