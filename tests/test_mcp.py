@@ -196,7 +196,8 @@ def test_search_finds_other_spellings():
     assert "dog_a1c2_m2.paese" in kenya["paesi"]["Kenia"]  # one nation, one id
     assert "Irak" in srv.cerca("iraq")["paesi"]
     assert "KENYA" in srv.cerca("kenja")["nomi_simili_da_verificare"]  # a typo is only similar
-    assert srv.cerca("rwm")["imprese"] == [{"id_ditta": 134, "nome": "RWM ITALIA S.P.A."}]
+    (rwm,) = srv.cerca("rwm")["imprese"]
+    assert (rwm["id_ditta"], rwm["nome"]) == (134, "RWM ITALIA S.P.A.")
 
 
 def test_describe_and_its_text(database):
@@ -532,3 +533,12 @@ def test_the_nation_tables_are_described_and_the_id_is_told():
     (warning,) = srv.interroga("SELECT totale FROM mef_ii WHERE utilizzatore_finale = 'ISRAELE'")["avvisi"]
     assert "id_nazione" in warning
     assert srv.interroga("SELECT count(DISTINCT id_nazione) FROM mef_ii")["avvisi"] == []
+
+
+def test_a_company_is_found_by_any_of_its_spellings(database):
+    (found,) = srv.cerca("NG ITALIA")["imprese"]
+    assert "NORTHROP GRUMMAN ITALIA S.P.A." in found["grafie"] and "NG ITALIA" in found["grafie"]
+    assert "id_ditta" in srv.descrivi("company_name")["descrizione"]
+    # Every company the database holds has a spelling, and no spelling is of one it lacks.
+    assert rows(database, "SELECT count(*) FROM company WHERE id NOT IN (SELECT id FROM company_name)") == [(0,)]
+    assert rows(database, "SELECT count(*) FROM company_name WHERE id NOT IN (SELECT id FROM company)") == [(0,)]

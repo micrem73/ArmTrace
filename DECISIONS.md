@@ -1098,3 +1098,11 @@ Chosen on the review page (one choice per point, from the source pages and the f
 - `tools/licence_countries.py` matches B7, B6 and MEF II by `id_nazione` too, and `--paese`
   takes any printed spelling (maintainer, 2026-12-31). Its rows keep B7's names; on 2025
   the output is byte for byte the same.
+
+## 2026-12-31 company_name: the spellings in the database
+
+- **Asked** (maintainer): see a company's spellings. `company_name(name, id)`, as
+  `country_name`, from `lib/data/company-names.tsv`, for the companies the year names;
+  `cerca` returns them and finds a company by any.
+- **In the year's database only**, not in one table's own: a table's verdict is tied to
+  its dump, and no table's rows changed, so none is judged again.

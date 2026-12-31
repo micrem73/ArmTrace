@@ -40,6 +40,7 @@ Shared tables:
     table_note     notes printed under a table
     company        ArmTrace's id and name of each company a table of the year names
                    (its `id_ditta`: `lib/companies.py`)
+    company_name   every printed spelling of each; in the year's database only
     country        ArmTrace's id and name of each nation a table of the year names
                    (its `id_nazione`, `id_nazioni`: `lib/countries.py`), and in
     country_name   every printed spelling of each; only where a nation is named
@@ -89,9 +90,10 @@ CREATE TABLE company (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE bank (id INTEGER PRIMARY KEY, name TEXT);
 """
 SHARED_TABLES = {"source_file", "column_def", "printed_figure", "view_def", "table_note",
-                 "extract_issue", "check_result", "company", "bank", "country", "country_name"}
+                 "extract_issue", "check_result", "company", "company_name", "bank", "country",
+                 "country_name"}
 # not per table: `finish` writes them
-YEAR_WIDE = {"source_file", "company", "bank", "country", "country_name"}
+YEAR_WIDE = {"source_file", "company", "company_name", "bank", "country", "country_name"}
 
 
 def columns_of(spec):
@@ -484,7 +486,16 @@ def add_countries(db):
         (s, i) for s, i in spellings.items() if isinstance(i, int) and i in used))
 
 
-def finish(db, year, out_dir):
+def add_company_names(db, used):
+    """`company_name`: every spelling known for each company the year names
+    (lib/data/company-names.tsv). Not in one table's own database (`--only KEY --out`): its verdict is
+    tied to its dump, which another year's spelling must not change."""
+    db.execute("CREATE TABLE company_name (name TEXT, id INTEGER, PRIMARY KEY (name, id))")
+    db.executemany("INSERT INTO company_name VALUES (?,?)", sorted(
+        (s, i) for s, i in companies.load()[1].items() if isinstance(i, int) and i in used))
+
+
+def finish(db, year, out_dir, whole):
     """Record the source files of every table in `db`, write the dump."""
     files = {}
     keys = {k for (k,) in db.execute("SELECT DISTINCT table_key FROM column_def")}
@@ -510,6 +521,9 @@ def finish(db, year, out_dir):
     views.add_register(db)
     db.execute("DELETE FROM company")
     db.executemany("INSERT INTO company VALUES (?,?)", [(i, named[i]) for i in sorted(used)])
+    db.execute("DROP TABLE IF EXISTS company_name")
+    if whole:
+        add_company_names(db, used)
     # The banks the year's MEF tables name (lib/banks.py).
     bank_names, banked = banks.load()[0], set()
     for key, spec in extract.specs().items():
@@ -592,7 +606,7 @@ def main(argv=None):
         print("  cross-table checks: " + ", ".join(
             f"{s} {sum(1 for c in cross if c[5] == s)}" for s in ("PASS", "ROUNDING", "FAIL")
             if any(c[5] == s for c in cross)))
-    digest = finish(db, year, out_dir)
+    digest = finish(db, year, out_dir, whole=not (args.out and len(args.only or []) == 1))
     db.close()
     tmp.replace(path)
     print(f"  wrote {path}\n  wrote {out_dir / f'armtrace-{year}.sql'} (sha256 {digest})")

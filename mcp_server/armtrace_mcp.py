@@ -52,11 +52,13 @@ TRANSACTION = "Importo Transazione"  # the causale of the sale itself
 SIMILAR = 0.74  # irak / iraq is 0.75
 # How surely a Customs row and a licence row are one contract (maintainer, 2026-12-30).
 GRADES = ("forte", "probabile", "debole", "nessuno")
-NATIONS = {"country": "una riga per nazione (id, name): name è il nome da mostrare per un "
+NAME_TABLES = {"company_name": "ogni grafia stampata (name) con l'id dell'impresa (company.id, "
+                              "id_ditta nelle tabelle, che hanno già quello)",
+               "country": "una riga per nazione (id, name): name è il nome da mostrare per un "
                       "id_nazione",
-           "country_name": "ogni grafia stampata (name) con l'id della nazione: id 0 non nomina "
-                           "un paese; `a+b` sono due, stampati come un nome solo. Nelle altre "
-                           "tabelle non serve: hanno già id_nazione (Difesa 4: id_nazioni)"}
+               "country_name": "ogni grafia stampata (name) con l'id della nazione: id 0 non nomina "
+                               "un paese; `a+b` sono due, stampati come un nome solo. Nelle altre "
+                               "tabelle non serve: hanno già id_nazione (Difesa 4: id_nazioni)"}
 MAX_LINKS = 50  # a link is two descriptions and two addresses: more would not be read
 SERVICES = "03"  # mae_a1.tipo: Tabella 12's SERVIZI, by its quantities
 CUT = 20  # characters: a description that long, and the start of the other, is it cut short
@@ -164,10 +166,21 @@ def nations(db, want):
     return out
 
 
+def firms(db, want):
+    """The companies one of whose spellings holds `want`, each with every spelling."""
+    held = {}
+    for r in rows(db, "SELECT c.id, c.name AS nome, n.name AS grafia FROM company c "
+                      "JOIN company_name n ON n.id = c.id ORDER BY c.id, n.name"):
+        held.setdefault((r["id"], r["nome"]), []).append(r["grafia"])
+    return [{"id_ditta": number, "nome": name, "grafie": spellings}
+            for (number, name), spellings in held.items()
+            if any(want in plain(s) or letters(want) == letters(s) for s in (name, *spellings))]
+
+
 @server.tool(annotations=READ_ONLY)
 def cerca(testo: str) -> dict[str, Any]:
     """Trova le tabelle per titolo o contenuto; di un paese l'id_nazione, le grafie e le
-    tabelle che lo hanno; di un'impresa o di una banca il suo id. Una sola parola o un solo
+    tabelle che lo hanno; di un'impresa l'id_ditta e le grafie, di una banca il suo id. Una sola parola o un solo
     nome per volta."""
     want = plain(testo)
     if len(want) < 2:
@@ -196,8 +209,7 @@ def cerca(testo: str) -> dict[str, Any]:
             "nazioni": found_nations,
             "paesi": same,
             "nomi_simili_da_verificare": near,
-            "imprese": [r for r in rows(db, "SELECT id AS id_ditta, name AS nome FROM company")
-                        if want in plain(r["nome"])],
+            "imprese": firms(db, want),
             "banche": [r for r in rows(db, "SELECT id AS id_banca, name AS nome FROM bank")
                        if want in plain(r["nome"])],
         }
@@ -209,8 +221,8 @@ def descrivi(tabella: str) -> dict[str, Any]:
     si possono sommare e come, esito dei controlli sui totali stampati, note, una riga e le
     domande d'esempio che la usano."""
     with connect() as db:
-        if tabella in NATIONS:
-            return {"tabella": tabella, "descrizione": NATIONS[tabella],
+        if tabella in NAME_TABLES:
+            return {"tabella": tabella, "descrizione": NAME_TABLES[tabella],
                     "tutte_le_colonne": columns(db, tabella),
                     "riga_esempio": rows(db, f'SELECT * FROM "{tabella}" LIMIT 1')}
         info = tables(db).get(tabella)

@@ -122,7 +122,8 @@ def copy_rows(dst, year, path):
             names = ", ".join(f'"{c}"' for c in cols)
             # `company`, `bank` and the nations are the same lists in every year (lib/data).
             insert = "INSERT OR IGNORE" \
-                if table in ("company", "bank", "country", "country_name") else "INSERT"
+                if table in ("company", "company_name", "bank", "country", "country_name") \
+                else "INSERT"
             dst.execute(f'{insert} INTO "{table}" ({names}) SELECT {names} '
                         f'FROM src."{table}" ORDER BY {order_by(cols)}')
         dst.commit()
