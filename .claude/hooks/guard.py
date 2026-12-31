@@ -10,20 +10,30 @@
                     made, lint them and run the server's tests. If the answer has a table
                     column linking report pages of two authorities (MAE, DOG, MEF), or states
                     an amount that no query of the armtrace server returned, send it back; the
-                    amounts again up to SEND_BACKS times, then warn the person.
+                    amounts again up to SEND_BACKS times, then warn the person. Once the
+                    licence analysis has run, an answer putting a company in a deduced
+                    country without a degree is sent back. Changes to the analysis or its
+                    test are linted and tested as the server's are.
 
 Exit 2 blocks the tool call (pre) or hands the message back to Claude (post).
 Writes through Bash are not seen here; the scripts that own In/ and Out/ use Bash.
 """
+import csv
 import json
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 NOT_COMPUTED = "Importi che nessuna query ha restituito: "
 SEND_BACKS = 3  # times an answer goes back for such amounts, before the person is told instead
+ANALYSIS_RUN = re.compile(r"python3? +\S*licence_countries\.py +(\d{4})")
+DEGREE = re.compile(r"\b(fort[ei]|probabil|debol|non determinat)")
+# words of a company's name that do not tell it from the others
+GENERIC = {"italia", "italy", "italiana", "fabbrica", "industrie", "industries", "systems", "sistemi",
+           "aviation", "defence", "group", "societa", "officine", "meccaniche", "lavorazioni"}
 
 
 def target(event):
@@ -175,24 +185,78 @@ def whole(result):
     return text
 
 
+def plain(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return " ".join(text.lower().split())
+
+
+def named(text, phrase):
+    return re.search(rf"\b{re.escape(phrase)}\b", text) is not None
+
+
+def degree_said(event):
+    """Sends back an answer that puts a company in a country the licence analysis deduced
+    without saying how surely: no report table prints it."""
+    try:
+        lines = Path(event["transcript_path"]).read_text(encoding="utf-8").splitlines()
+    except (KeyError, OSError):
+        return 0
+    years = set()
+    for line in lines:
+        content = (json.loads(line).get("message") or {}).get("content")
+        for b in content if isinstance(content, list) else []:
+            if b.get("type") == "tool_use" and b.get("name") == "Bash":
+                years |= set(ANALYSIS_RUN.findall(b["input"].get("command", "")))
+    text = plain(answer(event))
+    if not years or DEGREE.search(text):
+        return 0
+    for year in sorted(years):
+        path = ROOT / "Out" / year / "autorizzazioni-paese.tsv"
+        if not path.exists():
+            continue
+        with open(path, encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                if not row["paese"]:
+                    continue
+                country = re.sub(r"^repubblica (di |del )?(?=serbia|montenegro)| d'america$", "",
+                                 plain(row["paese"]))
+                words = set(re.findall(r"[a-z]{5,}", plain(row["operatore"]))) - GENERIC
+                if named(text, country) and any(named(text, w) for w in words):
+                    print(f"{row['operatore']} in {row['paese']} è una deduzione, non un dato stampato: "
+                          "di' il grado (forte, probabile, debole, non determinato) e la prova.",
+                          file=sys.stderr)
+                    return 2
+    return 0
+
+
 def stop(event):
     if event.get("stop_hook_active"):  # already sent back: only the amounts are asked again
         return computed_by_queries(event)
-    return tables_apart(event) or computed_by_queries(event) or server_checks()
+    return tables_apart(event) or degree_said(event) or computed_by_queries(event) \
+        or server_checks() or licence_checks()
 
 
 def server_checks():
-    watched = ["mcp_server", "tests/test_mcp.py"]
+    return checks("mcp_server/", ["mcp_server", "tests/test_mcp.py"], "tests/test_mcp.py")
+
+
+def licence_checks():
+    test = "tests/test_licence_countries.py"
+    return checks("the licence analysis", ["tools/licence_countries.py", test], test)
+
+
+def checks(what, watched, test):
+    """Lint and test `what` if any of its files has uncommitted changes, however made."""
     changed = subprocess.run(["git", "status", "--porcelain", "--", *watched],
                              cwd=ROOT, capture_output=True, text=True)
     if not changed.stdout.strip():
         return 0
-    for cmd in (["-m", "ruff", "check", "--quiet", *watched], ["-m", "pytest", "-q", "tests/test_mcp.py"]):
+    for cmd in (["-m", "ruff", "check", "--quiet", *watched], ["-m", "pytest", "-q", test]):
         result = subprocess.run([sys.executable, *cmd], cwd=ROOT, capture_output=True, text=True)
         if "No module named" in result.stderr:
             continue
         if result.returncode:
-            print(f"mcp_server/ changed and {cmd[1]} fails:\n" + (result.stdout + result.stderr)[-3000:],
+            print(f"{what} changed and {cmd[1]} fails:\n" + (result.stdout + result.stderr)[-3000:],
                   file=sys.stderr)
             return 2
     return 0

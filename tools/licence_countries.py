@@ -426,7 +426,7 @@ def build(path, year):
         by_total.update({**then, **first, **only})
         remaining[table] = left
 
-    out = []
+    out, many = [], []  # many: the countries of the licences with too many to list
     for a in licences:
         table = "B6" if a["programme"] else "B7"
         total, paid = by_total.get(a["id"]), links.get(a["id"], [])
@@ -446,6 +446,8 @@ def build(path, year):
             can = [n for n, c in sorted(remaining[table].items())
                    if c["n"] > 0 and a["items"] <= c["items"] and a["value"] <= c["value"] + 1]
             possible = ", ".join(can) if len(can) <= MAX_SHOWN else f"{len(can)} paesi"
+            if len(can) > MAX_SHOWN:
+                many.append(can)
         where = (b6 if a["programme"] else b7).get(country)
         dog = exported.get(a["id"])
         pay = paid[0] if paid else None
@@ -471,7 +473,7 @@ def build(path, year):
     for r in out:
         del r["cents"]
     build.report = {"alone": alone, "links": links, "refused": refused, "licences": licences,
-                    "withdrawn": withdrawn, "payments": pays}
+                    "withdrawn": withdrawn, "payments": pays, "unlisted": many}
     return out
 
 
@@ -512,14 +514,18 @@ def select(rows, paese=None, numero=None, materiale=None, azienda=None):
     return out
 
 
+def unlisted(paese):
+    """Licences not determined that could be of this country but do not name it."""
+    return sum(mcp.plain(paese) in map(mcp.plain, can) for can in build.report["unlisted"])
+
+
 def show(rows, chosen, args):
     """The chosen licences, the surest first, with everything known about each."""
     print(f"\n{len(chosen)} licenze scelte: " + ", ".join(
         f"{g} {sum(r['grado'] == g for r in chosen)}" for g in GRADES))
-    if args.paese:
-        hidden = sum(r["paesi_possibili"].endswith(" paesi") for r in rows)
-        print(f"(altre {hidden} licenze non determinate hanno più di {MAX_SHOWN} paesi possibili, "
-              "non elencati: il paese può essere fra quelli)")
+    if args.paese and (hidden := unlisted(args.paese)):
+        print(f"(altre {hidden} licenze non determinate possono essere di questo paese: hanno più di "
+              f"{MAX_SHOWN} paesi possibili, non elencati qui)")
     ordered = sorted(chosen, key=lambda r: GRADES.index(r["grado"]))
     for r in ordered if args.tutte else ordered[:MAX_PRINTED]:
         print(f"\n--- {r['operatore']} · {r['data']} · {r['grado']} {r['paese']}")

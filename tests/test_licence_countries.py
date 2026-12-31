@@ -3,6 +3,9 @@
 The countries are deduced, never printed beside the licence: a test here fails when the
 tool says more than the tables show.
 """
+import importlib.util
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -115,3 +118,54 @@ def test_exports_count_every_row_that_is_surely_or_probably_the_licence(rows):
     # Customs cuts two of this licence's five descriptions short: probabile, not left out
     (only,) = lc.select(rows, paese="giamaica")
     assert only["esportato"] == "74004.00" and only["grado_dogane"] == "probabile"
+
+
+def test_only_licences_a_country_can_still_take_are_said_to_be_unlisted(rows):
+    assert lc.unlisted("giamaica") == 0  # B7 prints one licence there, and it is given
+    many = sum(r["paesi_possibili"].endswith(" paesi") for r in rows)
+    assert 0 < lc.unlisted("Francia") < many
+
+
+def guard_in(tmp_path):
+    """The hooks, reading a licence table of our own."""
+    spec = importlib.util.spec_from_file_location("guard", ROOT / ".claude" / "hooks" / "guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    guard.ROOT = tmp_path
+    (tmp_path / "Out" / "2025").mkdir(parents=True)
+    (tmp_path / "Out" / "2025" / "autorizzazioni-paese.tsv").write_text(
+        "operatore\tpaese\nBATTAGGION S.P.A.\tGRECIA\nBENELLI ARMI S.p.A.\t\n", encoding="utf-8")
+    return guard
+
+
+def turn(tmp_path, answer, command="python3 tools/licence_countries.py 2025 --azienda battaggion"):
+    call = {"type": "tool_use", "id": "1", "name": "Bash", "input": {"command": command}}
+    path = tmp_path / "transcript.jsonl"
+    path.write_text(json.dumps({"type": "assistant", "message": {"content": [call]}}) + "\n", encoding="utf-8")
+    return {"transcript_path": str(path), "last_assistant_message": answer}
+
+
+def test_a_deduced_country_is_not_given_without_its_degree(tmp_path, capsys):
+    guard = guard_in(tmp_path)
+    bare = "La licenza di Battaggion va in Grecia."
+    assert guard.degree_said(turn(tmp_path, bare)) == 2
+    assert "grado" in capsys.readouterr().err
+    assert guard.degree_said(turn(tmp_path, bare + " Grado debole.")) == 0
+    assert guard.degree_said(turn(tmp_path, "Battaggion: non determinato, forse Grecia.")) == 0
+    # a country with no licence of that company beside it, or no analysis run: nothing to say
+    assert guard.degree_said(turn(tmp_path, "La Grecia ha 16 autorizzazioni.")) == 0
+    assert guard.degree_said(turn(tmp_path, bare, command="ls tools/licence_countries.py")) == 0
+
+
+def test_a_changed_analysis_is_linted_and_tested_at_the_end_of_the_turn(tmp_path, monkeypatch):
+    guard, ran = guard_in(tmp_path), []
+
+    def run(cmd, **_):
+        ran.append(cmd)
+        changed = cmd[0] == "git" and "tools/licence_countries.py" in cmd
+        return subprocess.CompletedProcess(cmd, 0, " M tools/licence_countries.py" if changed else "", "")
+
+    monkeypatch.setattr(guard.subprocess, "run", run)
+    assert guard.licence_checks() == 0
+    assert [c[2] for c in ran[1:]] == ["ruff", "pytest"]
+    assert "tests/test_licence_countries.py" in ran[-1]

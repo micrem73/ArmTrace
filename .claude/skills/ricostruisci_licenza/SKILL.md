@@ -38,14 +38,23 @@ Ogni importo che scrivi deve venire da `interroga`: ripesca le righe di `mae_a1`
 (o `mae_b6`), `mef_ii` e `dog_a1c2_m` delle licenze che riporti, con `source_file` e
 `pdf_page`. Se una riga non corrisponde a quella dello script, dillo.
 
+In Dogane M `ammontare_in_valuta` è il valore dell'intero contratto, ripetuto su ogni riga: serve
+solo a collegarlo alla licenza. L'esportato dell'anno è la **somma** di
+`stato_avanzamento_annuale_euro` di tutte le righe del contratto, fatta con una query; una riga
+sola ne è una parte. Riportali distinti (contratto, esportato nell'anno) e non dedurre che la
+differenza uscirà in futuro: può riguardare anche anni precedenti (`utilizzo_anni_precedenti_euro`).
+
 ## 4. Rispondi
 
 - Prima il risultato: paese e **grado**, poi la prova in parole.
+- Ogni totale che viene da più righe (esportato in Dogana, più pagamenti, gruppo di licenze) va
+  con la tabella delle righe che lo compongono, con il collegamento di ciascuna.
 - Per ogni licenza: impresa, data, materiali, categorie, autorizzato (MAE), pagato (MEF),
   esportato (Dogane), ciascuno nella sua tabella o colonna, col collegamento alla pagina.
 - "non determinato": elenca i paesi possibili senza sceglierne uno; se sono più di 5, di' quanti.
 - Con `--paese`, tieni distinte le licenze attribuite da quelle in cui il paese è solo
-  possibile, e riporta quante restano fuori perché hanno più di 5 paesi possibili.
+  possibile, e riporta quante restano fuori perché hanno più di 5 paesi possibili (il comando
+  lo dice; se non lo dice, nessuna).
 - Limiti da dire: il paese è dedotto; "forte" non è certo; l'utilizzatore finale del MEF non
   è provato che sia il paese di destinazione; MEF e Dogane si legano per importo o
   descrizione, non per un numero stampato in A1; mancano le licenze degli anni precedenti.
