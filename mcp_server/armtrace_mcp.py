@@ -63,6 +63,11 @@ MAX_LINKS = 50  # a link is two descriptions and two addresses: more would not b
 SERVICES = "03"  # mae_a1.tipo: Tabella 12's SERVIZI, by its quantities
 CUT = 20  # characters: a description that long, and the start of the other, is it cut short
 
+# Closes every answer (maintainer, 2026-12-31): in each result, and asked of the model below.
+DISCLAIMER = ("Queste risposte sono frutto di elaborazione automatica, e in quanto tali possono "
+              "contenere errori anche significativi. Verifica sempre sulle Relazioni ufficiali; non si assume alcuna responsabilità "
+              "per l'uso di queste informazioni.")
+
 INSTRUCTIONS = """\
 ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di armamenti.
 - Rispondi solo con ciò che restituisce `interroga`. Se i dati non bastano, dillo.
@@ -94,7 +99,9 @@ ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di a
   solo se lo contiene una tabella del database, dicendo da quale relazione viene.
 - Non usare quello che sai di tuo per scegliere o descrivere le imprese (sede, gruppo,
   attività, prodotti): se le tabelle non lo dicono, di' che il dato manca.
-- Non aggiungere giudizi, cause o interpretazioni."""
+- Non aggiungere giudizi, cause o interpretazioni.
+- Chiudi ogni risposta, come ultima riga, con questa avvertenza (campo `avvertenza`), così
+  com'è: """ + DISCLAIMER
 
 server = MCPServer("armtrace", instructions=INSTRUCTIONS)
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -205,6 +212,7 @@ def cerca(testo: str) -> dict[str, Any]:
                   "misura": about.get(t, {}).get("misura")} for t, r in tables(db).items()
                  if want in plain(" ".join([r["titolo"] or "", *about.get(t, {}).values()]))]
         return {
+            "avvertenza": DISCLAIMER,
             "tabelle": sorted(found, key=lambda r: r["misura"] is None)[:40],
             "nazioni": found_nations,
             "paesi": same,
@@ -222,7 +230,8 @@ def descrivi(tabella: str) -> dict[str, Any]:
     domande d'esempio che la usano."""
     with connect() as db:
         if tabella in NAME_TABLES:
-            return {"tabella": tabella, "descrizione": NAME_TABLES[tabella],
+            return {"avvertenza": DISCLAIMER,
+                    "tabella": tabella, "descrizione": NAME_TABLES[tabella],
                     "tutte_le_colonne": columns(db, tabella),
                     "riga_esempio": rows(db, f'SELECT * FROM "{tabella}" LIMIT 1')}
         info = tables(db).get(tabella)
@@ -237,6 +246,7 @@ def descrivi(tabella: str) -> dict[str, Any]:
             if c["tipo"] == "amount":
                 c["somma"] = f"sum({rule})" if rule else "nessuna regola di somma verificata"
         return {
+            "avvertenza": DISCLAIMER,
             **info,
             "descrizione": descriptions().get(tabella, "non ancora scritta: basati sul titolo"),
             "colonne": cols, "tutte_le_colonne": columns(db, tabella),
@@ -451,7 +461,7 @@ def collega(id_ditta: int, grado: str | None = None) -> dict[str, Any]:
              "una licenza di un anno che il database non ha."]
     if len(found) > MAX_LINKS:
         notes.append(f"solo i primi {MAX_LINKS} di {len(found)} collegamenti: filtra per grado")
-    return {"impresa": name[0]["name"], "righe_dogane": len(customs),
+    return {"avvertenza": DISCLAIMER, "impresa": name[0]["name"], "righe_dogane": len(customs),
             "righe_dogane_per_grado": count, "collegamenti": found[:MAX_LINKS], "avvisi": notes}
 
 
@@ -494,7 +504,7 @@ def interroga(sql: str) -> dict[str, Any]:
     if truncated:
         notes.insert(0, f"solo le prime {MAX_ROWS} righe: aggrega o filtra")
     return {"righe": got, "sql": sql, "fonti": sources, "avvisi": notes,
-            "esploratore": EXPLORER + quote(sql, safe="")}
+            "esploratore": EXPLORER + quote(sql, safe=""), "avvertenza": DISCLAIMER}
 
 
 if __name__ == "__main__":

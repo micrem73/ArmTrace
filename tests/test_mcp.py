@@ -377,6 +377,13 @@ def test_the_instructions_leave_sums_to_sql_and_missing_years_alone():
     assert "Non calcolare tu" in text and "un anno che non è nel database" in text
 
 
+def test_every_answer_carries_the_disclaimer():
+    assert srv.DISCLAIMER in srv.INSTRUCTIONS
+    for got in (srv.cerca("Israele"), srv.descrivi("mae_a1"), srv.descrivi("country"),
+                srv.collega(116), srv.interroga("SELECT 1")):
+        assert got["avvertenza"] == srv.DISCLAIMER
+
+
 # What descrizioni.tsv states, checked on the data: a description that names what is not
 # there, or a rule the rows stop obeying (a new year), fails here.
 
