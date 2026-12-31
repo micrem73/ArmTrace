@@ -1106,3 +1106,23 @@ Chosen on the review page (one choice per point, from the source pages and the f
   `cerca` returns them and finds a company by any.
 - **In the year's database only**, not in one table's own: a table's verdict is tied to
   its dump, and no table's rows changed, so none is judged again.
+
+## 2026-12-31 — a few cents' difference is accepted
+
+Maintainer: "quando ci sono pochi centesimi di differenza, accettiamo senza segnalare", then "anzi segnala, ma fai passare". An amount that differs from the sum of its rows by at most 0.10 is `ROUNDING` (before: 0.02): it passes, no question, and stays flagged (`check_result`, review page, importer evidence). The 0.10 is our reading of "pochi centesimi": the largest case seen was 7 cents (2024 MAE C1). Figures up to 100 (percentages) keep 0.02.
+
+## 2026-12-31 — 2024 imported into SQL
+
+Maintainer's goal: "importare il 2024 nel db". The split of the 2024 reports was copied from the main checkout, not redone.
+
+- **OCR for the scanned pages** (maintainer: "Sì, OCR"), an exception to "OCR is out of scope" (above): two Dogane pages of 2024 have no text layer. Read by `lib/ocr.py`, text kept in git under `Out/ocr/`, corrections in `lib/data/ocr-fixes.tsv`.
+- **Columns and header labels** of 2024's variants approved by the maintainer; DOG/A1C89/P, P1, P2 columns added; MAE/T4's count column is `n_paesi_destinatari` (both years).
+- **Companies**: the proposal was checked pair by pair on the web and in the maintainer's register, then applied as approved ("Sì, applica").
+- **Two years in one database**: the example queries of `queries/2025.sql` filter `year = 2025`; the MCP test database holds 2025 only.
+- **As-printed view**: `view_def.repeats` for a table that prints its values again on every row (2024 MEF UE, GG, HH); `view_def.openers` for a number that opens a unit (MAE N1 licence), after which what follows is printed again.
+- **MAE N1 `Licenze precedenti`** are gathered on the licence's first row (both years).
+
+## 2026-12-31 — 2024 print discrepancies
+
+Maintainer: "tenere i valori come sono ora nel database, annotando la discrepanza, e correggere H2". Values kept: MAE T14.1 percentages, MAE N1 shipment count, Difesa 3A totals (the sum of rows 47-137, not rows 1, 6, 7 dated 2024) and 3B row 227 are `PRINT` in `lib/data/known.tsv`; MAE B4's clipped `MONTENEGRO` and MAE H1/H2's `34,12 %` (the page shows 4,12) keep the PDF's text, noted in `mcp_server/descrizioni.tsv`.
+

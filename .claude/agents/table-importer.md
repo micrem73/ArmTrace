@@ -82,7 +82,7 @@ BY row_ord`; the printed figures are in `printed_figure`):
 | `cells` | each value sits in the column it is printed under, with its printed text in `<col>_raw` |
 | `kinds` | group headings are `group`, subtotals `subtotal`, the total `total`, a summary line in the grid `line` (no group), everything else `data` |
 | `links` | in a table with a `link` column (else pass, seen `no link column`), each data row's `→` cell names the amount and the date the page gives it under the rule in the `link` note of the `columns.tsv` header (A1: as many amounts as items, the k-th with the k-th; fewer, an amount covers the items on its line and under it, up to the next) |
-| `totals` | every `not_pass` check explained: `ROUNDING` (within 2 cents) passes; a `FAIL` is a reading defect unless the printed table itself does not add up (show the figures) |
+| `totals` | every `not_pass` check explained: `ROUNDING` (an amount within 10 cents) passes, and is named in the evidence with printed and computed figures; a `FAIL` is a reading defect unless the printed table itself does not add up (show the figures) |
 | `outside` | every `issue` and `note` is what the page prints there: a footnote kept as a note, nothing of the table lost |
 
 A refused table (an `issue` of kind `refused`) has no rows: judge only whether the printed

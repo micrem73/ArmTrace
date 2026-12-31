@@ -18,6 +18,7 @@ differ (`checks`: PASS, ROUNDING, FAIL; UNCHECKED where no rule recomputes a
 summary line). The checks are the import's oracle and a view's footnotes at
 once, so the two cannot drift apart.
 """
+import json
 import re
 from decimal import Decimal
 
@@ -58,6 +59,9 @@ def from_db(db, key, year, spec=None):
         row = dict(zip(names, values))
         lines.setdefault(row["row_ord"], []).append(row)
     linked = _linked(lines, spec)
+    defined = db.execute("SELECT definition FROM view_def WHERE table_key=? AND year=?",
+                         (key, int(year))).fetchone()
+    repeats = bool(defined and json.loads(defined[0]).get("repeats"))
     rowsums = {}                # a row's own printed total (3B), by row and ordinal
     for row_ord, i, raw in db.execute(
             "SELECT row_ord, ordinal, value_raw FROM printed_figure WHERE table_key=? "
@@ -88,6 +92,7 @@ def from_db(db, key, year, spec=None):
         copied = re.search(r"copied from row \d+: ([\w, ]+)", row.get("flags") or "")
         keys = copied.group(1).split(", ") if copied else []
         facts.append({"kind": "data", "row_ord": row_ord, "pdf_page": row["pdf_page"],
+                      "repeats": repeats,
                       "copied": [i for i, c in enumerate(order) if c.key in keys],
                       "printed_page": row["printed_page"], "order": order, "cells": cells,
                       "year_of": year_of, "group": row[spec.group.key] if spec.group else None,
@@ -286,6 +291,7 @@ def render(facts, figures, summary, spec):
     out, scope, everything, lines, recent = [], [], [], [], []
     heading, run = object(), object()
     carry = None
+    openers = {u.of for u in spec.units if u.of}
     parts = None        # `di cui:` under a total: the lines that make it up
     for row in sorted(facts + figures, key=lambda r: r["row_ord"]):
         if parts is not None and row["kind"] != "line":
@@ -304,9 +310,13 @@ def render(facts, figures, summary, spec):
             # it does (O1: a movement under its operator; P1: typology, operator,
             # movement).
             blank = set()
-            if not first and scope:
+            if not first and scope and not row.get("repeats"):
+                # A row opening a unit (N1: a new licence) prints what
+                # stands right of that number again.
+                opens = [j for j, c in enumerate(row["order"])
+                         if c.type == "code" and c.key in openers and row["cells"][j]]
                 for i in sorted(carry):
-                    if row["cells"][i] != scope[-1]["cells"][i]:
+                    if any(j < i for j in opens) or row["cells"][i] != scope[-1]["cells"][i]:
                         break
                     blank.add(i)
             blank |= set(row.get("copied", ()))

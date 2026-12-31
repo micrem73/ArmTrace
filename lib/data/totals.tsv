@@ -131,8 +131,8 @@ MAE/P2	^Esportazioni definitive	-
 MAE/P2	^Esportazioni temporanee	-
 MAE/P2	^Importazioni definitive	-
 MAE/P2	^Importazioni temporanee	-
-MEF/REL/SALDI	^Totali \(Imp \+ Esp\.\)$	sum importi_segnalati
-MEF/REL/SALDI	^Totali \(Imp \+ Esp\.\) \(2\)$	sum importi_accessori_segnalati
+MEF/REL/SALDI	^Totali( \(Imp \+ Esp\.\))?$	sum importi_segnalati
+MEF/REL/SALDI	^Totali( \(Imp \+ Esp\.\))? \(2\)$	sum importi_accessori_segnalati
 MAE/N1	^Totali$	sum valore_in_euro
 MAE/N1	^Totali \(2\)$	sum val_fini_dog
 MAE/N1	^Totali \(3\)$	sum spedizioni_nr

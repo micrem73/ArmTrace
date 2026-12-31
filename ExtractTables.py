@@ -380,6 +380,21 @@ def view_def(spec, result):
     group = spec.group or carry
     # Only where false: the table has no as-printed view, its rows only (multi-year layouts).
     hidden = {} if spec.printed_view else {"printed_view": False}
+    # Carried values printed again on every row (2024 MEF/UE), none taken from
+    # the row above: the rebuild blanks no repeat.
+    data = [r for r in result.rows if r["kind"] == "data"]
+    at = [i for i, c in enumerate(data[0]["order"]) if c.type == "carry"] if data else []
+    # A page's first row may be marked carried though printed: not counted.
+    within = [b for a, b in zip(data, data[1:]) if a["pdf_page"] == b["pdf_page"]]
+    if (at and not any(set(at) & set(r.get("carried", ())) for r in within)
+            and sum(all(a["cells"][i] and a["cells"][i] == b["cells"][i] for i in at)
+                    for a, b in zip(data, data[1:])) > len(data) / 4):
+        hidden["repeats"] = True
+    # Numbers that open a unit: the rebuild prints what follows them again.
+    openers = [c.key for c in spec.printed if c.type == "code"
+               and c.key in {u.of for u in spec.units}]
+    if openers:
+        hidden["openers"] = openers
     return json.dumps({
         **hidden,
         "group": group.key if group else None,

@@ -70,20 +70,35 @@ For each `fix`, read the verdict's `cause` and `evidence`, look at the page your
    it must fail.
 2. Change the reader (`lib/extract.py`, `lib/geometry.py`, `lib/grammar.py`) until it
    passes. A rule that holds for one table only is a sign the reading is wrong: say so.
-3. `make test-fast`, then `python3 tools/import_queue.py <year> --extract`: every table is
-   re-read; those whose rows changed come back `recheck`, PASS tables among them listed.
-4. Back to step 2 for the re-queued tables.
+3. `make test-fast`, then re-read **only the tables the fix is for**:
+   `python3 tools/import_queue.py <year> --extract --only KEY [--only KEY]`. Do not
+   re-extract whole years after a fix: that happens once, in step 5.
+4. Back to step 2 for those tables.
+
+A fix only this year needs may be confined to it (`editions/y<year>.py`); it need not
+hold for every year (CLAUDE.md, "Editions are allowed").
 
 A defect still failing after 2 fixes goes to the maintainer (the queue says `human`).
 
 ## 5. Stop and report
 
-When nothing is left to dispatch or fix, assemble the year and run the suite:
+When nothing is left to dispatch or fix, re-read the whole year once:
+
+```bash
+python3 tools/import_queue.py <year> --extract
+```
+
+Tables whose rows changed come back `recheck`: back to step 2 for them. Then assemble,
+and run the suite and the regression **once**, both in the background:
 
 ```bash
 python3 ExtractTables.py <year> --merge Out/.work/<year>/import/*/
 make check
+make regress    # every imported year against its dump in git, changed tables only
 ```
+
+A table of another year listed by `make regress` is either meant by a fix (re-judge it,
+step 2) or a defect to fix. A fix made after this point needs both again, once, at the end.
 
 Report to the user, briefly:
 
@@ -96,6 +111,6 @@ Report to the user, briefly:
   - **conventions**: key, question, page;
   - **still failing after 2 fixes**, **importers disagree**: key and both causes;
 - the code fixes made, each with its test;
-- tables that changed after a PASS, if any.
+- tables that changed after a PASS, if any, and what `make regress` listed.
 
 Do not commit while `human` items are open or changed-after-PASS tables are not re-judged.

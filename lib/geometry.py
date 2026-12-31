@@ -1087,7 +1087,9 @@ def _cut_at_walls(band, columns):
         text = w.text.rstrip()
         wall = next((c["u1"] for c in columns[:-1] if w.u0 < c["u1"] - 1 < w.u1 - 1), None)
         cut = None
-        tail = re.search(r"(?<=\D)\d{1,4}$", text)
+        # A word padded with spaces (2024 N1 `NH-90      `) spans more than its
+        # characters: nothing can be counted back from its end.
+        tail = re.search(r"(?<=\D)\d{1,4}$", text) if len(w.text) - len(text) < 2 else None
         # Only into a cell printing nothing else: beside its own `01`, F1's
         # `... P/N 100403A2` overrunning the wall keeps its `2`.
         beyond = next((c["u1"] for c in columns if c["u0"] >= wall - 1), None) if wall else None

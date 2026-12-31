@@ -30,6 +30,12 @@ Out/**
 !Out/[0-9][0-9][0-9][0-9]/*.sql
 !Out/[0-9][0-9][0-9][0-9]/*.sqlite
 !Out/[0-9][0-9][0-9][0-9]/*.html
+# OCR of scanned pages (lib/ocr.py): slow to redo, kept.
+!Out/ocr/
+!Out/ocr/*/
+!Out/ocr/*/*/
+!Out/ocr/**/*.tsv
+!Out/ocr/**/*.txt
 *.pdf
 *.PDF
 *.csv

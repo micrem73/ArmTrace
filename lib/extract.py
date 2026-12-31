@@ -42,7 +42,7 @@ from pathlib import Path
 
 from lib import geometry as geo
 from lib import grammar as gra
-from lib import glyphs, source
+from lib import glyphs, ocr, source
 
 DATA = Path(__file__).parent / "data"
 TOL = geo.RULE_TOL
@@ -54,9 +54,12 @@ VALUE_SHAPES = {gra.SHAPE_NUMBER, gra.SHAPE_CURRENCY, gra.SHAPE_DATE,
 TEXT_TYPES = {"text", "group", "carry", "block"}
 # A printed amount: what must never be lost outside a table's body.
 AMOUNT_WORD = re.compile(r"\d,\d{2}%?$")
+SUMMARY_AMOUNT = re.compile(r"\d\.\d{3},\d$|\d,\d{2}%?$")
 # A note printed under the table belongs to it (DECISIONS.md 2026-10-17).
 # Difesa 4 p256 marks its footnote with a bare superscript, `1   Leonardo SpA ...`.
 # MAE A2 prints the cooperation share under its totals, `(pari a 3,43 %)`.
+# Under a summary box (2024 MAE F2 p924, inside the floor that closes it).
+NULL_VALUES = re.compile(r"LE AUTORIZZAZIONI CON VALORE NULLO")
 NOTE_START = re.compile(r"^\s*(?:\(\s*pari\s+a\b|\(\s*\*+\s*\)|\*+|\(\d+\)|\d{1,2}\s{2,}\S|Fonte\b|Legenda\b|Note?\b|N\.\s*B\.)",
                         re.IGNORECASE)
 # The page stamp a table prints in its own direction, outside its grid: MAE
@@ -69,6 +72,8 @@ STAMP = re.compile(r"Pag(?:ina|\.)?\s*\d+\s*di\s*\d+|CENTRO\s+INFORMATICO|^TAB\.
 FURNITURE = re.compile(r"Camera\s+dei\s+Deputati|Senato\s+della\s+Repubblica|LEGISLATURA|"
                        r"DISEGNI\s+DI\s+LEGGE|DOCUMENTI|^\W*\d{1,4}\W*$")
 RUNNING_HEAD = re.compile(r"Camera\s+dei\s+Deputati|Senato\s+della\s+Repubblica|LEGISLATURA\s+[—–-]")
+PAGE_NUMBER = re.compile(r"\d{1,4}(?:\s*/\s*\d{1,4})?")
+PAGE_NUMBER_GAP = 20            # points under the lowest floor
 YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 PERIOD = re.compile(r"((?:19|20)\d{2})\s*-\s*((?:19|20)\d{2})")
 # A line naming a block's year alone (T21 `Anno 2022` over each year's block).
@@ -395,6 +400,39 @@ def _rules(page, frame, pieces=False):
     return rules + (segs["floors"],) if pieces else rules
 
 
+def _wall_lengths(walls, v_top):
+    """(bottom, length under `v_top`) of each wall. A grid may draw one wall a
+    block or a row at a time (2024 MAE T12): the pieces at one place are one
+    wall, as long as they cover."""
+    out = []                            # [u, lowest point so far, covered]
+    for u, a, b in sorted(walls, key=lambda w: (round(w[0]), w[1])):
+        a = max(a, v_top)
+        if out and abs(out[-1][0] - u) <= TOL:
+            out[-1][2] += max(0, b - max(a, out[-1][1]))
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([u, b, b - a])
+    return [(b, length) for _u, b, length in out]
+
+
+def _page_number(words, levels):
+    """The page's own number: the last line of the page, a bare integer well
+    under every floor of the grid (2024 MAE T17 `45`, printed in the middle of
+    the foot). Read as a line it is a data row, and it stretches the table's
+    bottom over the prose between them (T12, T22)."""
+    # Floors only: on a landscape page a rule of the page reads as a wall.
+    bottom = max([v for v, _a, _b in levels], default=None)
+    inked = [w for w in words if w.text.strip()]
+    if bottom is None or not inked:
+        return []
+    last = geo.row_bands(inked)[-1]
+    text = " ".join(w.text.strip() for w in sorted(last, key=lambda w: w.u0))
+    if (PAGE_NUMBER.fullmatch(text)
+            and min(w.v0 for w in last) > bottom + PAGE_NUMBER_GAP):
+        return last
+    return []
+
+
 def _page_columns(cells, walls):
     """The header's columns as this page draws them, or None.
 
@@ -426,6 +464,34 @@ def _page_columns(cells, walls):
 # The unprinted space between two blocks of year columns (T20's 2025 and 2024):
 # a column of the page, not of the table; a value printed in it is an issue.
 GAP = Column("", "gap", [""])
+
+
+SHORT_DATE = re.compile(r"\d{2}/\d{2}/\d{4}")
+
+
+def give_back(bands):
+    """A figure banded with a name's cut second line above its own row (2024
+    MAE A3 p574: `S.P.A.`, only its glyph tops printed, 4 points over
+    AEREA's row): it is level with the row below, which lacks it."""
+    bands = [list(b) for b in bands]
+    for a, b in zip(bands, bands[1:]):
+        top, below = min(w.v0 for w in a), min(w.v0 for w in b)
+        left = min(w.u0 for w in a + b)
+        for w in [w for w in a if w.v0 - top > 2 and below - w.v0 <= 1.5 and w.u0 > left + 50]:
+            if (all(x.u0 <= left + 1 for x in a if x is not w)
+                    and not any(x.u0 < w.u1 and w.u0 < x.u1 for x in b)):
+                a.remove(w)
+                b.append(w)
+    # A tall row's date set above its line (2024 Difesa 3A p56 `22/04/2024`).
+    out = []
+    for b in bands:
+        a = out[-1] if out else []
+        if (len(a) == 1 and len(b) >= 3 and SHORT_DATE.fullmatch(a[0].text.strip())
+                and 0 < min(w.v0 for w in b) - a[0].v0 <= 6
+                and not any(x.u0 < a[0].u1 and a[0].u0 < x.u1 for x in b)):
+            b.append(out.pop()[0])
+        out.append(b)
+    return out
 
 
 class Reader:
@@ -524,6 +590,14 @@ class Reader:
                 year_of[i] = int(year)
             if fixed or not year_of:
                 return self._refuse(pdf_page, labels)
+            found = [k for k, m in enumerate(measures) if m in order]
+            if not last_run and found and all(YEAR_TOKEN.fullmatch(x)
+                                              for m in measures[max(found) + 1:] for x in m.labels):
+                # The measures labelled over their years (2024 T4 `Paesi
+                # destinatari`, `Valore complessivo autorizzazioni`), the
+                # percentage still under each value with no label of its own.
+                runs = max(found)
+                last_run = {runs: [i for i, m in enumerate(order) if m is measures[runs]]}
             if last_run and runs + 1 < len(measures):
                 # Measures beyond the runs print under the last run's values, on
                 # the line below (T4's % under each value): a column of no width
@@ -581,7 +655,7 @@ class Reader:
         only round the body's amounts): two cells, divided where a wall stands
         in the gap between the two labels' words, else midway."""
         if self.spec.years:
-            return header["cells"]
+            return self.split_years(header, words, walls)
         labels = [[fold(x, self.year) for x in c.labels] for c in self.spec.printed]
         out = []
         for cell in header["cells"]:
@@ -607,13 +681,58 @@ class Reader:
                      "u0": cut}]
         return out
 
+    def split_years(self, header, words, walls):
+        """A year's block whose measures no wall divides in the header (2024
+        MAE T11 `Anno 2023` over `N. aut. | Valore in €`): the year on the
+        first line, one cell per measure, divided where the body's walls are."""
+        measures = [c for c in self.spec.printed if c.type == "years"]
+        out = []
+        for cell in header["cells"]:
+            inner = sorted({round(u) for u, _a, _b in walls
+                            if cell["u0"] + TOL < u < cell["u1"] - TOL})
+            mine = sorted((w for w in words if header["v0"] < w.vmid < header["v1"]
+                           and cell["u0"] < w.umid < cell["u1"] and w.text.strip()),
+                          key=lambda w: (round(w.v0), w.u0))
+            top = geo.row_bands(mine)[0] if mine else []
+            over = " ".join(w.text.strip() for w in sorted(top, key=lambda w: w.u0))
+            if (len(measures) < 2 or cell.get("over") or len(inner) != len(measures) - 1
+                    or not YEAR_HEADING.fullmatch(over)):
+                out.append(cell)
+                continue
+            under = [w for w in mine if w not in top]
+            for a, b in zip([cell["u0"]] + inner, inner + [cell["u1"]]):
+                text = " ".join(w.text.strip() for w in under if a < w.umid < b)
+                out.append({**cell, "over": over, "text": text, "u0": a, "u1": b})
+        return out
+
+    def labels_above(self, header, words, levels):
+        """A label in a header cell taller than its neighbours, printed over
+        the top of theirs (2024 MEF KK `Esportazioni`, beside `ABI`): read
+        from the floor over its own column, and only when it is the agreed one."""
+        printed = self.spec.printed
+        if self.spec.years or len(header["cells"]) != len(printed):
+            return
+        for cell, col in zip(header["cells"], printed):
+            u = (cell["u0"] + cell["u1"]) / 2
+            top = max((v for v, a, b in levels
+                       if v < header["v0"] - TOL and a - TOL <= u <= b + TOL), default=None)
+            if cell["text"].strip() or top is None:
+                continue
+            text = " ".join(w.text.strip() for w in sorted(
+                (w for w in words if top < w.vmid < header["v1"]
+                 and cell["u0"] < w.umid < cell["u1"] and w.text.strip()),
+                key=lambda w: (round(w.v0), w.u0)))
+            if fold(text, self.year) in [fold(x, self.year) for x in col.labels]:
+                cell["text"] = text
+
     def summary_line(self, sp, band):
         """A line under the grid printing an agreed summary (`totals.tsv`) and
         its figures (MEF REL/SALDI `Totali (Imp + Esp.) 6.475.669.142,80 €
         570.708.294,23`): its figures, the k-th labelled `(k)` from the second
         on, as a summary page's. False when it is none."""
         words = sorted(band, key=lambda w: w.u0)
-        figures = [w for w in words if AMOUNT_WORD.search(w.text.strip())]
+        # One decimal too: 2024 REL/SALDI prints `4.958.593.996,8`.
+        figures = [w for w in words if SUMMARY_AMOUNT.search(w.text.strip())]
         label = gra.normalise_text(" ".join(w.text.strip() for w in words
                                             if w not in figures and w.text.strip() != "€"))
         if not figures or not any(rx.search(label) for rx, _expr in self.spec.totals):
@@ -622,6 +741,17 @@ class Reader:
             name = f"{label} ({k})" if k > 1 else label
             self.result.totals.append((sp.pdf_page, sp.printed_page, name, w.text.strip()))
         return True
+
+    def code_in_text(self, row):
+        """A code printed beside the second line of its description, both left
+        of the grid and read as one cell (2024 MEF REL/SALDI `Esportazioni
+        definitive per` / `AA  Istituti di credito`)."""
+        keys = [c.key for c in self.order]
+        if keys[:2] == ["codice", "voce"] and row[0] and not row[1]:
+            found = re.search(r"(?:^|\s)([A-Z]{2}\d?)(?=\s|$)", row[0])
+            if found:
+                rest = row[0][:found.start()] + row[0][found.end():]
+                row[0], row[1] = found.group(1), gra.normalise_text(rest)
 
     def left_stub(self, cells, header, words):
         """The agreed table opens with unlabelled columns the grid leaves out
@@ -737,18 +867,42 @@ class Reader:
 
     # -- pages ----------------------------------------------------------------
 
+    def read_scan(self, sp):
+        """A scanned page already read by OCR (`lib/ocr.py`): its records, each
+        flagged so. False when the page is not one."""
+        printed = self.spec.printed
+        rows = ocr.rows(self.year, sp.doc.name, sp.pdf_page, [c.type for c in printed])
+        if rows is None:
+            return False
+        self.count("ocr")
+        self.order, self.v_now = self.order or printed, None
+        for row in rows:
+            self.no_movement_flag = "read by OCR"
+            self.emit(sp, "data", row)
+        return True
+
     def read_page(self, sp):
+        if self.read_scan(sp):
+            return
         frame, words = page_words(sp, self.frame)
         if not words:
             self.count("illegible")
             return
         walls, levels, self.floor_pieces = _rules(sp, frame, pieces=True)
         self.blocks = _rotated_cells(sp, frame, levels)
+        foot = _page_number(words, levels)
+        words = [w for w in words if w not in foot]
         self.levels, self.words = levels, words
         header = geo.grid_header(sp, words, frame, is_label=gra.is_label_row)
+        if header and any(re.search(r"\d,\d\d\b", c["text"]) for c in header["cells"]):
+            # Figures for labels: the header's walls stop short of its floor
+            # (2024 MAE O2, by 3 pt) and the first row below was taken.
+            header = geo.grid_header(sp, words, frame, tol=geo.DOUBLE_RULE,
+                                     is_label=gra.is_label_row) or header
         if header:
             header["cells"] = self.left_stub(self.split_merged(header, words, walls),
                                              header, words)
+            self.labels_above(header, words, levels)
         else:
             header = self.box_header(words, walls, levels)
         if header and (self.cells is None or self.matches(header["cells"])):
@@ -802,10 +956,14 @@ class Reader:
         # boxes only, and rules mid-page around subtotals and groups: there the
         # last line is the bottom.
         lines = [band for band in geo.row_bands(
-            [w for w in words if w.vmid > v_top and u_lo < w.umid < u_hi])
+            [w for w in words if w.text.strip() and w.vmid > v_top and u_lo < w.umid < u_hi])
             if not STAMP.search(" ".join(w.text for w in band))]
         last_line = max((max(w.v1 for w in band) for band in lines), default=v_top)
         spanning = [b for _u, a, b in mine if b - max(a, v_top) >= 0.5 * (last_line - v_top)]
+        # Year blocks, each with walls of its own (T12).
+        if len(spanning) < 2 and any(c.type == "block" for c in self.spec.printed):
+            spanning = [b for b, length in _wall_lengths(mine, v_top)
+                        if length >= 0.5 * (last_line - v_top)]
         total, boxed = None, []
         if len(spanning) >= 2:
             # Down to the last wall of the grid, however short: B4 p682 prints a
@@ -1039,6 +1197,7 @@ class Reader:
         if start is not None:
             self.read_summary(sp, [w for b in bands[start:] for w in b])
             bands = bands[:start]
+        bands = give_back(bands)
         moved = self.centred_carry(bands, edges)
         for lo, hi in zip(edges, edges[1:]):
             box = [b for b in bands if lo <= min(w.v0 for w in b) < hi]
@@ -1058,6 +1217,19 @@ class Reader:
                 self.result.notes.append((sp.pdf_page, sp.printed_page,
                                           " ".join(" ".join(t for t in r if t) for r in rows[i:])))
                 box, rows = box[:i], rows[:i]
+            if self.spec.colours:
+                # A band captioning the year columns under the total (2024 MAE
+                # T15 `Totali per anno`): words only, none in the first column.
+                for i in [i for i, r in enumerate(rows) if any(r) and not r[0]
+                          and not self.has_value(r)
+                          and all(c.type == "years" and not re.search(r"\d", t)
+                                  for t, c in zip(r, self.order) if t)][::-1]:
+                    self.result.notes.append((sp.pdf_page, sp.printed_page,
+                                              " ".join(t for t in rows[i] if t)))
+                    box, rows = box[:i] + box[i + 1:], rows[:i] + rows[i + 1:]
+                if not box:
+                    continue
+            box, rows = self.unbroken(box, rows)
             valued = [r for r in rows if self.has_value(r)]
             # A box is one record only where the column walls run through it
             # (T2, Difesa 4, EE): A1 draws walls in its header alone, and its
@@ -1081,6 +1253,30 @@ class Reader:
                 for band, row in zip(box, rows):
                     self.place(sp, self.label_outside(row, band, walls), band, first)
             first = False
+
+    def unbroken(self, box, rows):
+        """A figure too wide for its column, its last characters on the next
+        line of the cell (2024 MAE T10 `155.013.203,5` / `7`): one figure. The
+        box is then one record, its name centred between the two lines."""
+        if not self.spec.years or len(rows) < 2:
+            return box, rows
+        rows = [list(r) for r in rows]
+        tails = set()
+        for k, row in enumerate(rows):
+            mine = [(i, t) for i, t in enumerate(row) if t]
+            heads = {i: next((h for h in range(k - 1, -1, -1) if h not in tails and rows[h][i]),
+                             None) for i, _t in mine}
+            if (mine and all(re.fullmatch(r"\d{1,2}%?|%", t) and heads[i] is not None
+                             and re.search(r"[\d,]$", rows[heads[i]][i]) for i, t in mine)
+                    and any("," in rows[heads[i]][i] for i, _t in mine)):
+                for i, t in mine:
+                    rows[heads[i]][i] += t
+                tails.add(k)
+        if not tails:
+            return box, rows
+        joined = [" ".join(filter(None, (r[i] for k, r in enumerate(rows) if k not in tails)))
+                  for i in range(len(rows[0]))]
+        return [[w for b in box for w in b]], [joined]
 
     def centred_carry(self, bands, edges):
         """The box the rules crossing a unit's column draw (a `carry` column, or
@@ -1118,7 +1314,9 @@ class Reader:
             out.setdefault(id(band), {})[c] = text
 
         for i, col in enumerate(self.order or []):
-            if (col.type != "carry" and col.key not in openers) or i >= len(self.page_cells):
+            # MAE M1's `n.` stands beside its operator, centred in the same box.
+            carried = col.type == "carry" or (col.key == "n" and col.type == "code")
+            if (not carried and col.key not in openers) or i >= len(self.page_cells):
                 continue
             u0, u1 = self.page_cells[i]["u0"], self.page_cells[i]["u1"]
             # A rule across the column: pieces at one height covering most of it.
@@ -1174,7 +1372,7 @@ class Reader:
                 # A licence's date is under it however far (PIETRO ROSA's, a row between).
                 apart = not (stacked and i == stacked[0]) and any(
                     b - a >= 0.85 * pitch for a, b in zip(at, at[1:]))
-                if len(valued) >= 2 and col.type != "carry":
+                if len(valued) >= 2 and not carried:
                     # A list of the unit's own over several lines, closer than its
                     # rows (N1 59651's previous licences): one value, its first line's.
                     for c, other in enumerate(self.order):
@@ -1242,6 +1440,11 @@ class Reader:
                 if (all(w.vmid <= max(x.v1 for x in above) for w in band)
                         and not taken & mine):
                     above.extend(band)
+                    continue
+                level = _on_line(band, above)
+                above.extend(level)
+                band = [w for w in band if w not in level]
+                if not band:
                     continue
             out.append(list(band))
         return out
@@ -1336,11 +1539,34 @@ class Reader:
         """A record, a group heading, or the continuation of the record above.
         `v`: where a row joined from a box's lines stands (it has no band)."""
         row = [gra.normalise_text(t) for t in row]
+        self.v_now = sum(w.vmid for w in band) / len(band) if band else v
         if self.stacked_line(row):
             return
         a, b = getattr(self, "stacked", (None, None))
         if a is not None and row[a] and not row[b] and gra.value_shape(row[a]) == "date":
             row[a], row[b] = "", row[a]          # the stacked cell's date (N1)
+            # A name beside that date, its first line beside the number: the
+            # rest of it (2024 p1006 `PIAGGIO AERO` / `INDUSTRIES S.p.A.`).
+            above = self.last()
+            if (row[0] and above and above["kind"] == "data" and above["pdf_page"] == sp.pdf_page
+                    and above["cells"][0] and above["cells"][a] and not above["cells"][b]
+                    and not above["carried"]):
+                above["cells"][0] += " " + row[0]
+                row[0] = ""
+                if (self.result.rows[-1] is above
+                        and not any(t and above["cells"][i] for i, t in enumerate(row))):
+                    # one record: placed again as the single line it is
+                    row = [t or u for t, u in zip(above["cells"], row)]
+                    self.result.rows.pop()
+        # A name hyphenated over two movements of one licence (2024 N1 p1005
+        # `MAADS -` / `GRIFO`): one programme, printed once.
+        if a is not None:
+            above = self.last()
+            i = next((k for k, c in enumerate(self.order) if c.key == "programma"), None)
+            if (i is not None and row[i] and not row[a] and above and above["kind"] == "data"
+                    and above["pdf_page"] == sp.pdf_page and above["cells"][i].endswith(" -")):
+                above["cells"][i] += " " + row[i]
+                row[i] = ""
         if self.repeats_header(row):
             return              # the header printed again inside the grid (T12, each year)
         text = " ".join(t for t in row if t)
@@ -1363,8 +1589,9 @@ class Reader:
         if not any(row):
             return
         self.no_movement(row)
+        self.code_in_text(row)
         text = " ".join(t for t in row if t)
-        if not self.has_value(row) and FOOTNOTE.match(text):
+        if not self.has_value(row) and (FOOTNOTE.match(text) or NULL_VALUES.match(text)):
             # `(*) ...` under the summary lines (B1): the asterisk's note.
             self.result.notes.append((sp.pdf_page, sp.printed_page, text))
             return
@@ -1423,6 +1650,13 @@ class Reader:
                 self.emit(sp, "group", [], group=self.group)
                 return
             last = self.last()
+            # A rule drawn between the record above and this line: a row of its
+            # own, however little it prints (MAE T8.3 `ECUADOR`, no figure in
+            # five years). A wrapped label has no rule inside it.
+            if (last is not None and last["kind"] == "data" and band is not None
+                    and self.spec.years and row[0] and not any(row[1:])
+                    and self.ruled_since(last, sp, band)):
+                return self.emit(sp, "data", row, group=self.group)
             # Under a unit opened by a text column (B6, B7: a country), a line
             # filling a cell already filled is the unit's next row, not more of it.
             opener = {c.of for c in self.spec.units if c.of}
@@ -1457,6 +1691,15 @@ class Reader:
             kind = "data"
         self.emit(sp, kind, row, group=self.group if kind != "total" else None)
 
+    def ruled_since(self, last, sp, band):
+        """A rule across the first column between the record above and `band`."""
+        if last["pdf_page"] != sp.pdf_page or last["v"] is None:
+            return False
+        cell = self.page_cells[0]
+        u = (cell["u0"] + cell["u1"]) / 2
+        here = sum(w.vmid for w in band) / len(band)
+        return any(last["v"] < v < here and a - TOL <= u <= b + TOL for v, a, b in self.levels)
+
     def only_amounts(self, row):
         """A subtotal prints amounts alone, and at least two: MAE A1 boxes
         `3.700.813,79  0,00` under each operator, EURO and Val. Fini Dog.
@@ -1482,6 +1725,7 @@ class Reader:
             **box,
             **({"notes": [flag]} if flag else {}),
             "carried": carried,
+            "v": getattr(self, "v_now", None),
             "pdf_page": sp.pdf_page, "printed_page": sp.printed_page,
             "row_ord": self.row_ord, "kind": kind, "group": group,
             "cells": list(row) if row else [""] * len(self.order),
@@ -1559,7 +1803,9 @@ def read_table(year, key, spec=None, root=".", pages=None):
     for sp in pages:
         reader.read_page(sp)
     summaries_under(reader.result, spec)
+    boxed_total(reader.result, spec)
     stacked_up(reader.result, getattr(reader, "stacked", None))
+    licences_before(reader.result)
     if spec.link:
         link_items(reader.result, spec)
     if spec.colours:
@@ -1829,6 +2075,16 @@ def read_side_by_side(year, key, spec, pages):
     return result
 
 
+def _on_line(band, above):
+    """The amounts of `band` whose share `(pari a ... %)` is already read above,
+    on their baseline (within 1 pt) and to their right: one line, cut in two
+    because a taller word higher up opened the band (MAE H2 p967,
+    `564.961.747,15` in larger type than its share)."""
+    return [w for w in band if AMOUNT_WORD.search(w.text) and any(
+        x.text.lstrip().startswith("(pari a") and x.u0 >= w.u1
+        and abs(w.v0 - x.v0) <= 1.0 for x in above)]
+
+
 def _walls_merged(sp, frame):
     """The page's walls as positions, a double rule one wall."""
     walls, levels = _rules(sp, frame)
@@ -2088,7 +2344,7 @@ def summaries_under(result, spec):
     ...` over 1.651.658.093,82 €). Its label, on several lines, is read into
     the last row's cell: cut off there; the row printing figures only under
     those labels is the summaries', not a record."""
-    rows = [r for r in result.rows if r["kind"] == "data"]
+    rows = [r for r in result.rows if r["kind"] in ("data", "line")]
     for r, nxt in zip(rows, rows[1:]):
         pending = {}
         for i, (t, col) in enumerate(zip(r["cells"], r["order"])):
@@ -2106,6 +2362,44 @@ def summaries_under(result, spec):
         for i in sorted(filled):
             result.totals.append((nxt["pdf_page"], nxt.get("printed_page"), pending[i], nxt["cells"][i]))
         result.rows.remove(nxt)
+        if not any(r["cells"]):
+            result.rows.remove(r)       # the box's captions alone (2024 3A)
+
+
+def boxed_total(result, spec):
+    """A totals box under a years table, its own year headings over its
+    figures (2024 Difesa 3B `TOTALE INCASSO`, p65): the total row."""
+    at = [i for i, c in enumerate(spec.printed) if c.type == "years"]
+    rows = [r for r in result.rows if r["kind"] == "data"]
+    for head, figures in zip(rows, rows[1:]):
+        years = [k for k, c in enumerate(head["order"]) if c.type == "years"]
+        if (at and years and not head["cells"][0] and not figures["cells"][0]
+                and all(YEAR.fullmatch(head["cells"][k]) for k in years)):
+            figures["kind"] = "total"
+            # The text layer spaces a digit apart (`5 .028.249,35`).
+            figures["cells"] = [re.sub(r"(?<=\d) (?=\.\d{3})", "", t) for t in figures["cells"]]
+            figures["cells"][0] = "TOTALE INCASSO"
+            result.rows.remove(head)
+
+
+def licences_before(result):
+    """MAE N1's `Licenze precedenti` is one cell per licence, its numbers
+    set on whatever movement lines they are level with: all on the licence's
+    first row."""
+    opener = None
+    for row in result.rows:
+        if row["kind"] != "data":
+            opener = None
+            continue
+        at = {c.key: i for i, c in enumerate(row["order"])}
+        if not {"licenza", "licenze_precedenti"} <= set(at):
+            return
+        number, before = at["licenza"], at["licenze_precedenti"]
+        if row["cells"][number]:
+            opener = row
+        elif opener is not None and row["cells"][before]:
+            opener["cells"][before] = f'{opener["cells"][before]} {row["cells"][before]}'.strip()
+            row["cells"][before] = ""
 
 
 def set_units(result, spec):
@@ -2161,7 +2455,7 @@ def read_list(year, key, spec, pages):
             return
         name, reason, code, date, sp = (item[k] for k in ("name", "reason", "code", "date",
                                                             "sp"))
-        cells = {"denominazione": " ".join(name), "motivazione": " ".join(reason),
+        cells = {"denominazione": re.sub(r"\s+Nr\.?$", "", " ".join(name)), "motivazione": " ".join(reason),
                  "numero_iscrizione": code or ""}
         row = {"kind": "data", "group": None, "carried": [], "order": order,
                "year_of": {}, "row_ord": item["row_ord"], "pdf_page": sp.pdf_page,
@@ -2359,7 +2653,11 @@ def parse(col_type, raw):
         # `€ -`: a dash under its currency sign, 0 (MAE N-P's closing lines; maintainer)
         if raw in gra.DASHES or re.sub(r"^[€$£]\s*", "", raw) in gra.DASHES:
             return None, None
-        value = gra.parse_number(raw)
+        # A digit set apart from the rest of its figure (2024 Difesa 3B p65
+        # `5 .028.249,35 €`): no figure starts with a point.
+        # Or its first digit (2024 MAE O2 `€ 3 76.933.486,32`).
+        value = gra.parse_number(re.sub(r"^([€$£]?\s*-?\d)\s+(?=\d{1,2}\.\d{3})", r"\1",
+                                        re.sub(r"(?<=\d)\s+(?=\.\d{3})", "", raw)))
         return value, (None if value is not None else "not a number")
     if col_type == "date":
         value = gra.parse_date(raw)
@@ -2393,14 +2691,17 @@ def _effective(row, col, spec):
 
 
 def _status(computed, value):
-    """PASS when equal; ROUNDING within 2 cents (the source's own rounding of
-    converted amounts: reported apart, never as a pass); FAIL otherwise."""
+    """PASS when equal; ROUNDING within a few cents of an amount (the source's
+    own rounding of converted amounts: stored apart, not a warning), within 0.02
+    of a figure up to 100 (a percentage); FAIL otherwise."""
     if computed == value:
         return "PASS"
-    return "ROUNDING" if abs(computed - value) <= ROUNDING else "FAIL"
+    few = CENTS if abs(value) > 100 else ROUNDING
+    return "ROUNDING" if abs(computed - value) <= few else "FAIL"
 
 
 ROUNDING = __import__("decimal").Decimal("0.02")
+CENTS = __import__("decimal").Decimal("0.10")   # maintainer, 2026-12-31
 
 
 def checks(result, spec):

@@ -21,6 +21,7 @@ ArmTrace makes Italian arms export data queryable for journalists, activists and
 - Fast loop: `make test-fast` (traps, recheck, table list); lint only: `make lint` (`ruff.toml`: correctness rules only)
 - The golden tests need the sources: a test that says `sources for <year>: missing …` means download them, not a regression.
 - A `code` FAIL is fixed test-first: add the failing assertion (trap test or golden row), then change the code, not the test. Regenerate `tests/golden/` (`python3 tests/snapshot.py <year> > tests/golden/<year>.tsv`) only for tables re-checked after the change.
+- Regression: `make regress` (`tools/regress.py`) re-extracts every imported year into `Out/.work/regress/` and lists only the tables that differ from the dump in git. Slow (one core here): once at the end of an import, in the background, never after each fix.
 - Checker eval: `make eval` (`tools/eval_checker.py 2025`: 26 cases, about $4 and 3 min). It runs the table-checker on known-good and deliberately broken cuts (`tests/evals/checker-2025.tsv`). Run it after changing `.claude/agents/table-checker.md`, the `check-year` skill or a convention, after a model change, and before a new year. A wrong cut that gets PASS is a failure. Add a case for every miss a person finds.
 - Hooks (`.claude/hooks/guard.py`): Edit/Write is blocked on `In/<year>/` and on `Out/` outside `Out/.work/`. Each edited `.py` file is linted. An edit of `tests/golden/` or `tests/evals/` asks first. A turn that leaves `mcp_server/` changed ends with its lint and tests, and an answer with a table column linking pages of two authorities, or with an amount no query of the armtrace server returned, is sent back (for amounts up to 3 times, then the person is warned). After `tools/licence_countries.py` has run, an answer naming a company's deduced country without its degree is sent back; a change to that tool or its test ends the turn with its lint and tests.
 - Debug into a scratch tree with `--out <dir>`, so the last run's `Out/` is not overwritten.
@@ -57,6 +58,7 @@ ArmTrace makes Italian arms export data queryable for journalists, activists and
 - Every part of every source page ends up in exactly one place: a table file, a table's cut-out part, or the trash. Never in two, never in none. The page check enforces it at the end of every extraction.
 - Escalation is by kind of failure, not by count (`tools/recheck.py`). The checker states the kind of every FAIL/UNSURE: a **convention** question (what counts as part of a table, where it is filed, where it ends) goes to the human at once; a **code** defect is fixed, and goes to the human if it still fails after 2 fixes; a **checker** doubt gets a second, independent checker, and goes to the human if the two disagree. Tables that had passed and change after a fix are re-checked and listed for the human before the commit. Items for the human are in `Out/<year>/HUMAN-REVIEW.md` and on `review.html`. Never drop or silently correct a value. Never invent one.
 - Layout differences between editions live in a per-edition code. A new edition should share mostly of the codebase, plus specific code needed for that year. The engine is `lib/engine.py`; an edition is `editions/y<year>.py` (`VOLUME`, plus only the functions `engine.OVERRIDES` lists). A fix that holds for every year goes in the engine, and the golden tests of the verified years say whether it broke one.
+- **Editions are allowed** (maintainer, 2026-12-31): the goal is every year imported in reasonable time, not one universal code. A fix only one year needs may be confined to `editions/y<year>.py`, so other years cannot change. SQL extraction has no per-year hook yet: add it with the first such fix.
 - The run is reproducible: same input and configuration give the same PDF files.
 
 
@@ -70,7 +72,7 @@ ArmTrace makes Italian arms export data queryable for journalists, activists and
 5. Stop and ask for a review: show the validation report next to the original pages.
 7. Only then add further editions for subsequent years (decreasing, till 2016). 
 
-## Where the work stands (2026-10-17)
+## Where the work stands (2026-12-31)
 
 Decisions and their reasons are in `DECISIONS.md`; measurements live beside the code; history is in git.
 
@@ -85,6 +87,8 @@ Decisions and their reasons are in `DECISIONS.md`; measurements live beside the 
   - Volumes with no legible stamp (2019 vol. II, 2023 vol. III, family 3) get no trailing-page check; they need another witness.
   - 2016 and 2018 indices: ministry rows lack page numbers, so the index is rejected.
   - `MEF/II` key collision in 2020 vol. II: in 2024 it was a false Dogane `TAB.` match (`MALTAB.M.A.`), fixed; 2020 not yet re-run.
+- To settle when new reports give clues (maintainer, 2026-12-31): `CONGO` in MEF EE1 p239, GG1 p414, II1 p599 of 2024 (authorisation 61282, LEONARDO) has no country id: the print does not say which Congo. Check each newly imported year for 61282 or the same operation.
+- SQL: **2025 and 2024 are in the database** and on the published explorer (2026-12-31). 2024: 159 tables, all judged done; print discrepancies in `lib/data/known.tsv` and `mcp_server/descrizioni.tsv`; two scanned Dogane pages read by OCR (`lib/ocr.py`, `Out/ocr/`). Minor, open: MAE N1 2024 licence 56169's `JSF` is stored on its IM row only. Next year to import: 2023 (its scanned Difesa annexes need OCR).
 - SQL extraction (Phase 3 of `plan.md`) started on 2025 only (2026-10-19): catalogue 2024+2025 from the sources, one SQL table per printed table code. Pilot extracted (MAE/A1, MAE/A2, MAE/T2, MEF/EE, MEF/II, DIFESA/4, DOG/A1C2/M, DOG/A1C2/M1): every printed total and subtotal matches, 11 within 2 cents of rounding; A2 agrees with A1 operator by operator. Review stop B passed, committed. To do, in order:
   1. Two-level headers (a label over several columns): T10, T11, T13, T20, T23, Difesa 3B. Done (2026-10-24, DECISIONS.md): read, checked, importer PASS on all six.
   2. MAE summary tables printed without a ruled grid: B4, D, G1, G2, I, F1. Done (2026-10-24, DECISIONS.md): read, checked, no FAIL, columns agreed, importer PASS on all six.

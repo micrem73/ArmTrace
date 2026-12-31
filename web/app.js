@@ -348,7 +348,9 @@ function printedRows(year, key) {
   }
 
   const rows = [];
-  let heading = {}, run = {}, scope = 0;
+  const openers = new Set(view.openers || []);
+  const ordered = [...carry].sort((a, b) => a - b);
+  let heading = {}, run = {}, scope = 0, previous = null;
   for (const row of [...facts, ...figs.values()].sort((a, b) => a.rowOrd - b.rowOrd)) {
     if (row.kind === "data") {
       if (view.group_prints === "heading" && row.group !== heading) {
@@ -356,7 +358,17 @@ function printedRows(year, key) {
         heading = row.group;
       }
       const first = row.group !== run || !scope;
-      rows.push({ ...row, cells: row.cells.map((c, i) => (!first && carry.has(i) ? "" : c)) });
+      // A carried value is printed where it changes, or where one left of it
+      // does, and again after a number that opens a unit (lib/views.py).
+      const opens = order.findIndex((c, i) => openers.has(c.col) && row.cells[i]);
+      const blank = new Set();
+      if (!first && !view.repeats)
+        for (const i of ordered) {
+          if ((opens >= 0 && opens < i) || row.cells[i] !== previous[i]) break;
+          blank.add(i);
+        }
+      previous = row.cells;
+      rows.push({ ...row, cells: row.cells.map((c, i) => (blank.has(i) ? "" : c)) });
       scope += 1;
       run = row.group;
     } else {

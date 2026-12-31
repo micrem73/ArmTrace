@@ -4,6 +4,7 @@ Read from the sources directly (the pages are given here, as the table index
 records them), so the test does not need `Out/`. MAE A1 (537 pages, ~1 min)
 is left to `ExtractTables.py`; the four here cover the other record shapes.
 """
+import json
 import sqlite3
 import sys
 from decimal import Decimal
@@ -12,6 +13,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
+import ExtractTables
 from lib import extract
 from lib.source import SourcePage
 
@@ -20,10 +22,14 @@ VOL1, VOL2 = "2025_LXVII_n4_VOLUME_I.pdf", "2025_LXVII_n4_VOLUME_II.pdf"
 
 
 def read(volume, first, last, printed_first, key, clip=None):
-    doc = pymupdf.open(ROOT / "In" / "2025" / volume)
+    return read_year("2025", volume, first, last, printed_first, key, clip)
+
+
+def read_year(year, volume, first, last, printed_first, key, clip=None):
+    doc = pymupdf.open(ROOT / "In" / year / volume)
     pages = [SourcePage(doc, p, printed_first + p - first, clip)
              for p in range(first, last + 1)]
-    return extract.read_table("2025", key, pages=pages)
+    return extract.read_table(year, key, pages=pages)
 
 
 def statuses(result, key):
@@ -1390,7 +1396,7 @@ def test_year_runs_and_a_stacked_measure(year, sources):
     from lib import source
     db = stored(year, extract.read_table(year, "MAE/T4", pages=source.table_pages(year, "MAE/T4")),
                 "MAE/T4")
-    got = db.execute("SELECT fascia, anno, n_autorizzazioni, valore_euro, percentuale FROM mae_t4 "
+    got = db.execute("SELECT fascia, anno, n_paesi_destinatari, valore_euro, percentuale FROM mae_t4 "
                      "ORDER BY row_ord, anno").fetchall()
     assert got[4] == ("> 1.000", 2025, 1, 2591202743.0, 33.56)
     assert got[5][:3] == ("100 -1000", 2021, 7)
@@ -1587,3 +1593,177 @@ def test_a_nation_is_stored_by_id_whatever_its_spelling(year, sources, tmp_path)
     assert [named[i] for i in json.loads(ids)][:3] == ["Francia", "Germania", "Italia"]
     assert ("Stati Uniti d'America", usa) in db.execute(
         "SELECT name, id FROM country_name").fetchall()
+
+
+def read_2024(first, last, key):
+    """Volume I of 2024: the printed page is the PDF page less 4."""
+    return read_year("2024", "lxvii_3_volume 1_442452.pdf", first, last, first - 4, key)
+
+
+@pytest.mark.parametrize("year", ["2024"])
+@pytest.mark.parametrize("key, page, names", [
+    ("MAE/T81", 38, ["GHANA", "GIBUTI", "MALI", "MAURITANIA"]),
+    ("MAE/T83", 40, ["COLOMBIA", "ECUADOR", "EL SALVADOR"]),
+    ("MAE/T85", 41, ["HONG KONG", "MACAO"]),
+])
+def test_a_ruled_row_with_no_figures_is_a_row_of_its_own(year, sources, key, page, names):
+    r = read_2024(page, page, key)
+    first = [x["cells"][0] for x in r.rows]
+    assert [n for n in names if n not in first] == []
+
+
+@pytest.mark.parametrize("year", ["2024"])
+@pytest.mark.parametrize("key, first, last, foot", [
+    ("MAE/T2", 27, 27, "13"), ("MAE/T12", 48, 48, "34"), ("MAE/T15", 56, 56, "42"),
+    ("MAE/T17", 59, 59, "45"), ("MAE/T88", 43, 44, "30"),
+])
+def test_the_page_number_under_the_grid_is_no_row_and_no_note(year, sources, key, first,
+                                                              last, foot):
+    r = read_2024(first, last, key)
+    assert [x for x in r.rows if x["cells"] and [c for c in x["cells"] if c] == [foot]] == []
+    assert not any(n[2].rstrip().endswith(f" {foot}") for n in r.notes)
+    text = " ".join(c for x in r.rows for c in x["cells"] if c)
+    assert "Preceduta" not in text and "Totali per anno" not in text
+
+
+@pytest.mark.parametrize("year", ["2024"])
+@pytest.mark.parametrize("key, page", [("MAE/T11", 47), ("MAE/T23", 67), ("MAE/O2", 1010)])
+def test_a_years_measures_are_divided_where_the_header_draws_no_wall(year, sources, key, page):
+    r = read_2024(page, page, key)
+    assert r.rows and not [i for i in r.issues if i[1] == "refused"]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_labels_printed_over_the_header_box_are_read(year, sources):
+    r = read_year(year, "lxvii_3_volume 2_442453.pdf", 638, 638, 1644, "MEF/KK")
+    assert r.rows and not [i for i in r.issues if i[1] == "refused"]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_mef_page_of_pages_is_not_part_of_the_total(year, sources):
+    r = read_year(year, "lxvii_3_volume 2_442453.pdf", 103, 103, 1109, "MEF/CC2")
+    assert not [t for t in r.totals if "/" in t[3]]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_mae_m1_number_beside_its_operator_is_no_row(year, sources):
+    r = read_2024(992, 992, "MAE/M1")
+    assert not [x for x in r.rows if x["cells"][0] and not x["cells"][2]]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_mae_t10_a_figure_broken_over_two_lines_is_one(year, sources):
+    r = read_2024(46, 46, "MAE/T10")
+    cells = [c for x in r.rows for c in x["cells"]]
+    assert "155.013.203,57" in cells and "155.013.203,5" not in cells
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_mae_f2_footnote_under_the_summary_is_a_note(year, sources):
+    r = read_2024(924, 924, "MAE/F2")
+    assert not [t for t in r.totals if "NULLO" in t[2]] and any("NULLO" in n[2] for n in r.notes)
+
+
+def test_a_few_cents_on_an_amount_are_rounding():
+    from decimal import Decimal as D
+    assert extract._status(D("2055263618.64"), D("2055263618.71")) == "ROUNDING"
+    assert extract._status(D("1105527.30"), D("1105527.45")) == "FAIL"
+    assert extract._status(D("99.95"), D("100")) == "FAIL"
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_mef_saldi_code_beside_its_description_and_one_decimal_total(year, sources):
+    r = read_year(year, "lxvii_3_volume 2_442453.pdf", 78, 78, 1084, "MEF/REL/SALDI")
+    assert [x["cells"][0] for x in r.rows] == ["AA", "BB", "CC", "DD"]
+    assert statuses(r, "MEF/REL/SALDI") == ["PASS", "PASS"]
+
+
+def test_a_digit_set_apart_from_its_figure_is_still_one_figure():
+    from decimal import Decimal as D
+    assert extract.parse("amount", "5 .028.249,35 €")[0] == D("5028249.35")
+    assert extract.parse("amount", "€ 3 76.933.486,32")[0] == D("376933486.32")
+
+
+@pytest.mark.parametrize("key, page, rows", [("DOG/A1C2/M", 703, 23), ("DOG/A1C2/M1", 1072, 23)])
+def test_a_scanned_page_read_by_ocr_gives_its_records(key, page, rows):
+    got = extract.ocr.rows("2024", "lxvii_3_volume 2_442453.pdf", page,
+                           [c.type for c in extract.specs()[key].printed])
+    if got is None:
+        pytest.fail(f"Out/ocr/2024 is missing page {page}: it is kept in git")
+    assert len(got) == rows
+    total = sum(extract.parse("amount", r[-2])[0] for r in got)
+    # M: what the table's printed total lacked without the page; M1: the same
+    # operators' sum over the M detail.
+    assert str(total) == {703: "3799355.62", 1072: "139921126.87"}[page]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_t4_2024_labels_printed_over_the_years(year, sources):
+    r = read_2024(30, 30, "MAE/T4")
+    # Six printed rows: five bands, each with its counts, values and %, and the total.
+    assert [x["cells"][0] for x in r.rows] == ["> 1.000", "100 -1000", "10 - 100", "01 - 10",
+                                               "< 1", "TOTALE"]
+    assert all(all(x["cells"]) for x in r.rows)
+    assert set(statuses(r, "MAE/T4")) <= {"PASS", "ROUNDING"}
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_a_name_wrapped_round_its_record_is_one_record(year, sources):
+    r = read_2024(1006, 1006, "MAE/N1")
+    names = [x["cells"][0] for x in r.rows]
+    assert "PIAGGIO AERO INDUSTRIES S.p.A." in names and "INDUSTRIES S.p.A." not in names
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_names_printed_on_every_line_are_not_blanked_in_the_rebuild(year, sources):
+    r = extract.read_table("2024", "MEF/UE")
+    spec = extract.specs()["MEF/UE"]
+    assert json.loads(ExtractTables.view_def(spec, r))["repeats"] is True
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_names_wrapped_or_padded_in_n1_stay_in_their_cell(year, sources):
+    r = read_2024(1004, 1006, "MAE/N1")
+    programmes = [x["cells"][3] for x in r.rows]
+    assert {"NH-90", "EH-101", "MAADS - GRIFO"} <= set(programmes)
+    assert not {"NH-", "EH-", "MAADS -", "GRIFO"} & set(programmes)
+    piaggio = [x["cells"] for x in r.rows if x["cells"][1] == "54332"]
+    assert [(c[0], c[3]) for c in piaggio] == [("PIAGGIO AERO INDUSTRIES S.p.A.", "JSF")]
+    assert not [x for x in r.rows if x["cells"][0] == "PIAGGIO AERO"]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_a_name_s_cut_second_line_takes_no_figure_from_the_row_below(year, sources):
+    r = read_2024(574, 574, "MAE/A3")
+    rows = {x["cells"][0]: x["cells"] for x in r.rows}
+    assert rows["AEREA S.p.A."][-1] == "0,07"
+    assert "S.P.A." not in rows
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_tall_rows_and_boxed_totals_of_difesa_2024(year, sources):
+    a = extract.read_table("2024", "DIFESA/A2C6/3A")
+    dates = {x["cells"][0]: x["cells"][1] for x in a.rows if x["kind"] == "data"}
+    assert (dates["86"], dates["129"]) == ("22/04/2024", "22/11/2024") and "" not in dates
+    assert [t[3] for t in a.totals] == ["824.493.730,00 €", "2.901.997,26 €"]
+    b = extract.read_table("2024", "DIFESA/A2C6/3B")
+    assert b.rows[-1]["kind"] == "total" and b.rows[-2]["cells"][0] == "492"
+    register = extract.read_table("2024", "DIFESA/A5/2")
+    assert not [x for x in register.rows if any(c.endswith(" Nr.") for c in x["cells"])]
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_earlier_licences_stand_on_their_licence(year, sources):
+    r = read_2024(1002, 1006, "MAE/N1")
+    before = {x["cells"][1]: x["cells"][-1] for x in r.rows if x["cells"][1]}
+    assert before["58780"] == "35251 44766 52542"
+    assert before["60212"] == "37310 47363 53805"
+
+
+@pytest.mark.parametrize("year", ["2024"])
+def test_an_amount_set_lower_than_its_share_stays_first_on_the_line(year, sources):
+    """H2 p967 prints `564.961.747,15 (pari a 4,12 %)`, the amount in a larger
+    bold 0.7 pt lower: read as a line of its own it came after its share, and
+    the cell lost its value."""
+    r = extract.read_table(2024, "MAE/H2")
+    assert r.rows[-1]["cells"][2] == "564.961.747,15 (pari a 34,12 %)"

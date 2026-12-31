@@ -17,3 +17,8 @@ MAE/T16	total p58 totale row 27	1.443.164.007,18	PRINT	matches the rows, not LGP
 MAE/B1	total p678 valore_euro	7.721.114.868,99	ROUNDING	3 cents below the rows: rounding of converted amounts
 MAE/B7	total p714 valore_euro	7.455.975.131,68	ROUNDING	3 cents below the rows: rounding of converted amounts
 MEF/REL/SALDI	printed 'Totali (Imp + Esp.) (2)'	570.708.294,23	ROUNDING	10 cents below its two totals: rounding
+MAE/T141	TOTALE p53 percentuale 2021	100	PRINT	70,49 and 7,92 add up to 78,41; they seem computed on the 2023 total
+MAE/N1	total p1006 spedizioni_nr	23.819	PRINT	the rows give 23818 (temporary exports: 763 printed, 762 in the rows)
+DIFESA/A2C6/3A	printed 'TOTALE AUTORIZZATO NEL 2024 (COMPRESE PROROGHE DI AUTORIZZ. RILASCIATE NEGLI ANNI PRECEDENTI)'	824.493.730,00 €	PRINT	the sum of rows 47-137 only: leaves out rows 1, 6, 7, dated 2024 (40 million)
+DIFESA/A2C6/3A	printed "TOTALE INCASSATO DALL'INDUSTRIA NEL 2024"	2.901.997,26 €	PRINT	the sum of rows 47-137 only: leaves out rows 1, 6, 7, dated 2024
+DIFESA/A2C6/3B	data p61 incasso_quadriennio row 227	866.546,90 €	PRINT	0,00 in each year; the printed four-year total leaves it out

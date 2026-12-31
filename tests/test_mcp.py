@@ -21,7 +21,14 @@ II_JOIN = ("FROM mef_ii t LEFT JOIN mef_ii a ON a.year = t.year AND a.row_ord = 
 
 @pytest.fixture(scope="module", autouse=True)
 def database(tmp_path_factory):
-    path, _ = build_site.build(build_site.ROOT, tmp_path_factory.mktemp("mcp") / "site")
+    # The expected figures are the 2025 report's: the database holds that year alone,
+    # whatever other years the repo has.
+    root = tmp_path_factory.mktemp("root")
+    (root / "Out").mkdir()
+    (root / "Out" / "2025").symlink_to(build_site.ROOT / "Out" / "2025")
+    for name in ("In", "queries", "web"):
+        (root / name).symlink_to(build_site.ROOT / name)
+    path, _ = build_site.build(root, tmp_path_factory.mktemp("mcp") / "site")
     before, srv.DB = srv.DB, path
     yield path
     srv.DB = before
@@ -177,6 +184,13 @@ def test_each_source_says_which_of_the_separate_tables_it_goes_in():
 def test_columns_of_one_name_both_survive():
     got = srv.interroga("SELECT a.name, b.name FROM company a, bank b LIMIT 1")
     assert list(got["righe"][0]) == ["name", "name#2"]
+
+
+def test_example_questions_answer_their_year_only(database, tmp_path):
+    every, _ = build_site.build(build_site.ROOT, tmp_path / "site")
+    with sqlite3.connect(database) as alone, sqlite3.connect(every) as all_years:
+        for n, sql in alone.execute("SELECT n, sql FROM esempio WHERE year = 2025").fetchall():
+            assert all_years.execute(sql).fetchall() == alone.execute(sql).fetchall(), n
 
 
 def test_example_questions_raise_no_warning(database):

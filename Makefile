@@ -1,6 +1,6 @@
 # One command for "done": lint, then the full suite. test-fast is for the edit loop.
 # The golden tests need the sources in In/ (bash In/download_185.sh In In/manifest.tsv).
-.PHONY: check lint test-fast test eval eval-questions
+.PHONY: check lint test-fast test regress eval eval-questions
 
 check: lint test
 
@@ -12,6 +12,11 @@ test-fast:
 
 test:
 	python3 -m pytest -q tests/
+
+# Every imported year re-extracted and compared with its dump in git, table by
+# table. Slow: run it once, at the end of an import, in the background.
+regress:
+	python3 tools/regress.py
 
 # The table checker against cuts whose answer is known (tests/evals/). Costs
 # tokens: run it after changing the checker, the check-year skill or a

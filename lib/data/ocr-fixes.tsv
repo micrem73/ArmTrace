@@ -1,0 +1,15 @@
+# lib/ocr.py: what OCR misread on a scanned page, seen on the page image: the row on the page (from 1),
+# the column (from 0), the OCR text and what the page prints.
+year	volume	page	row	column	ocr	printed
+2024	lxvii_3_volume 2_442453	703	3	0	AEREA S.P.A,	AEREA S.P.A.
+2024	lxvii_3_volume 2_442453	703	4	3	I	1
+2024	lxvii_3_volume 2_442453	703	4	4	APPARECCHIATURA PER LANCIO DI ARMAMENTO HLRUB - Documenti tccnici su CD: Component Maintenence Manual (CMM)	APPARECCHIATURA PER LANCIO DI ARMAMENTO HLRUB - Documenti tecnici su CD: Component Maintenence Manual (CMM)
+2024	lxvii_3_volume 2_442453	703	18	4	Ricambi per APPARECCHIATURA PER LANCIO DI ARMAMENTO HLRUB: - n. 3 Harness sub-assy {sottoassieme cablaggio) - n. 6 Relca	Ricambi per APPARECCHIATURA PER LANCIO DI ARMAMENTO HLRUB: - n. 3 Harness sub-assy (sottoassieme cablaggio) - n. 6 Relca
+2024	lxvii_3_volume 2_442453	703	19	0	AERO SEKUR S.P.A.	AERO SEKUR S.P..A.
+2024	lxvii_3_volume 2_442453	703	20	0	AERO SEKUR S.P.A.	AERO SEKUR S.P..A.
+2024	lxvii_3_volume 2_442453	703	23	0	AERO SEKUR S.P.A.	AERO SEKUR S.P..A.
+2024	lxvii_3_volume 2_442453	1072	2	1	I	1
+2024	lxvii_3_volume 2_442453	1072	6	0	ATRBUS ITALIA S.P.A.	AIRBUS ITALIA S.P.A.
+2024	lxvii_3_volume 2_442453	1072	10	1		1
+2024	lxvii_3_volume 2_442453	1072	18	2	187.260,02	787.260,02
+2024	lxvii_3_volume 2_442453	1072	20	1	ll	11

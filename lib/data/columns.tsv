@@ -149,7 +149,7 @@ MAE/A2	val_fini_dog_cooperazione	amount	di cui, per Prog. di Cooperazione	sum
 MAE/A2	incidenza_percento	number	Incidenza % su totale
 MAE/A2	id_ditta	company		operatore
 MEF/II	ditta	carry	Ditta
-MEF/II	numero_autorizzazione	code	Numero Autorizzazione
+MEF/II	numero_autorizzazione	code	Numero Autorizzazione|Numero
 MEF/II	utilizzatore_finale	text	Utilizzatore Finale
 MEF/II	causale	text	Causale
 MEF/II	totale	amount	Totale	sum
@@ -198,7 +198,7 @@ DIFESA/A2C6/3B	rif_istanza	code	Rif. Istanza
 DIFESA/A2C6/3B	importo_autorizzato	amount	Importo autorizzato	once
 DIFESA/A2C6/3B	incasso	years	INCASSO	sum
 DIFESA/A2C6/3B	incasso_quadriennio	rowsum	Nel quadriennio (Y-3-Y)	incasso
-DIFESA/A2C6/3B	residuo	amount	Residuo eventuale da incassare (diff. tra autorizzato ed incassato nel corso degli anni di validità dell'autorizzazione)	once
+DIFESA/A2C6/3B	residuo	amount	Residuo eventuale da incassare (diff. tra autorizzato ed incassato nel corso degli anni di validità dell'autorizzazione)|Residuo eventuale da incassare (diff. tra autorizzato ed incassato)	once
 MAE/B4	area_geografica	group	Area Geografica	
 MAE/B4	paese_di_destinazione	text	Paese di destinazione	
 MAE/B4	autorizzazioni	number	Autorizzazioni	sum
@@ -450,6 +450,11 @@ DOG/A1C89/O	denominazione_operatore	text	Denominazione Operatore
 DOG/A1C89/O	stato_avanzamento_annuale_euro	amount	Stato avanzamento annuale (Euro)	sum
 DOG/A1C89/O	operazioni_svolte	number	Operazioni svolte	
 DOG/A1C89/O	id_ditta	company		denominazione_operatore
+DOG/A1C89/P	programma	text	Programma	
+DOG/A1C89/P	denominazione_operatore	text	Denominazione Operatore	
+DOG/A1C89/P	stato_avanzamento_annuale_euro	amount	Stato avanzamento annuale (Euro)	sum
+DOG/A1C89/P	operazioni_svolte	number	Operazioni svolte	
+DOG/A1C89/P	id_ditta	company		denominazione_operatore
 DOG/A1C89/OAPPENDICE	programma	text	Programma	
 DOG/A1C89/OAPPENDICE	denominazione_operatore	text	Denominazione Operatore	
 DOG/A1C89/OAPPENDICE	stato_avanzamento_annuale_euro	amount	Stato avanzamento annuale (Euro)	sum
@@ -463,6 +468,10 @@ DOG/A1C89/O1	denominazione_operatore	text	Denominazione operatore
 DOG/A1C89/O1	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C89/O1	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C89/O1	id_ditta	company		denominazione_operatore
+DOG/A1C89/P1	denominazione_operatore	text	Denominazione operatore	
+DOG/A1C89/P1	numero_operazioni_svolte	number	Numero di operazioni svolte	
+DOG/A1C89/P1	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/P1	id_ditta	company		denominazione_operatore
 DOG/A1C89/O1APPENDICE	denominazione_operatore	text	Denominazione operatore	
 DOG/A1C89/O1APPENDICE	numero_operazioni_svolte	number	Numero di operazioni svolte	
 DOG/A1C89/O1APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
@@ -612,38 +621,38 @@ MAE/T22	numero	number	Numero	sum
 MEF/AA	intermediario_finanziario	carry	Intermediario finanziario	
 MEF/AA	agenzia_sportello	text	Agenzia/Sportello	
 MEF/AA	importi_segnalati	amount	Importi Segnalati	sum
-MEF/AA	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/AA	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/BB	intermediario_finanziario	carry	Intermediario finanziario	
 MEF/BB	agenzia_sportello	text	Agenzia/Sportello	
 MEF/BB	importi_segnalati	amount	Importi Segnalati	sum
-MEF/BB	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/BB	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/CC	intermediario_finanziario	carry	Intermediario finanziario	
 MEF/CC	agenzia_sportello	text	Agenzia/Sportello	
 MEF/CC	importi_segnalati	amount	Importi Segnalati	sum
-MEF/CC	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/CC	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/DD	intermediario_finanziario	carry	Intermediario finanziario	
 MEF/DD	agenzia_sportello	text	Agenzia/Sportello	
 MEF/DD	importi_segnalati	amount	Importi Segnalati	sum
-MEF/DD	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/DD	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/AA1	area_geografica	carry	Area Geografica	
 MEF/AA1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/AA1	importi_segnalati	amount	Importi Segnalati	sum
-MEF/AA1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/AA1	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/AA1	id_nazione	country		utilizzatore_finale
 MEF/BB1	area_geografica	carry	Area Geografica	
 MEF/BB1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/BB1	importi_segnalati	amount	Importi Segnalati	sum
-MEF/BB1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/BB1	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/BB1	id_nazione	country		utilizzatore_finale
 MEF/CC1	area_geografica	carry	Area Geografica	
 MEF/CC1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/CC1	importi_segnalati	amount	Importi Segnalati	sum
-MEF/CC1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/CC1	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/CC1	id_nazione	country		utilizzatore_finale
 MEF/DD1	area_geografica	carry	Area Geografica	
 MEF/DD1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/DD1	importi_segnalati	amount	Importi Segnalati	sum
-MEF/DD1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/DD1	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Accessori	sum
 MEF/DD1	id_nazione	country		utilizzatore_finale
 MEF/AA2	ditta	text	Ditta	
 MEF/AA2	importi_segnalati	amount	Importi Segnalati	sum
@@ -661,23 +670,23 @@ MEF/DD2	ditta	text	Ditta
 MEF/DD2	importi_segnalati	amount	Importi Segnalati	sum
 MEF/DD2	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
 MEF/DD2	id_ditta	company		ditta
-MEF/EE1	numero_autorizzazione	code	Numero Autorizzazione	
+MEF/EE1	numero_autorizzazione	code	Numero Autorizzazione|Numero	
 MEF/EE1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/EE1	causale	text	Causale	
-MEF/EE1	importi_segnalati	amount	Importi Segnalati	sum
-MEF/EE1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/EE1	importi_segnalati	amount	Importi Segnalati|Importo Segnalazioni	sum
+MEF/EE1	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Acc. Segnalati	sum
 MEF/EE1	riga_autorizzazione	unit		numero_autorizzazione
 MEF/EE1	id_nazione	country		utilizzatore_finale riga_autorizzazione
-MEF/FF1	numero_autorizzazione	code	Numero Autorizzazione	
+MEF/FF1	numero_autorizzazione	code	Numero Autorizzazione|Numero	
 MEF/FF1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/FF1	causale	text	Causale	
-MEF/FF1	importi_segnalati	amount	Importi Segnalati	sum
-MEF/FF1	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/FF1	importi_segnalati	amount	Importi Segnalati|Importo Segnalazioni	sum
+MEF/FF1	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Acc. Segnalati	sum
 MEF/FF1	riga_autorizzazione	unit		numero_autorizzazione
 MEF/FF1	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/FG	intermediario_finanziario	text	Intermediario finanziario	
-MEF/FG	importo_per_nuove_operazioni	amount	Importo per nuove operazioni	sum
-MEF/FG	importo_per_rinnovo_operazioni	amount	Importo per rinnovo operazioni	sum
+MEF/FG	importo_per_nuove_operazioni	amount	Importo per nuove operazioni|Importi per nuove operazioni	sum
+MEF/FG	importo_per_rinnovo_operazioni	amount	Importo per rinnovo operazioni|Importi per rinnovi operazioni	sum
 MEF/FG	totale	amount	Totale	sum
 MEF/REL/FG	intermediario_finanziario	text	Intermediario finanziario	
 MEF/REL/FG	importo_per_nuove_operazioni	amount	Importo per nuove operazioni	sum
@@ -697,10 +706,10 @@ MEF/IBB	vendita_incasso	amount	Vendita/Incasso	sum
 MEF/KK1	istituti_di_credito	text	Istituti di credito	
 MEF/KK1	esportazione_definitiva	amount	Ammontare Introiti / Esportazione definitiva|Esportazione definitiva	sum
 MEF/KK1	esportazione_temporanea	amount	Ammontare Introiti / Esportazione temporanea|Esportazione temporanea	sum
-MEF/KK1	esportazione_temporanea_con_successiva_reimp	amount	Ammontare Introiti / Esportazione temporanea con successiva reimp.|Esportazione temporanea con successiva reimp.	sum
+MEF/KK1	esportazione_temporanea_con_successiva_reimp	amount	Ammontare Introiti / Esportazione temporanea con successiva reimp.|Esportazione temporanea con successiva reimp.|Ammontare Introiti / Esportazione temporanea con successiva reimp. defin.	sum
 MEF/KK1	importazione_definitiva	amount	Ammontare Esborsi / Importazione definitiva|Importazione definitiva	sum
 MEF/KK1	importazione_temporanea	amount	Ammontare Esborsi / Importazione temporanea|Importazione temporanea	sum
-MEF/KK1	importazione_temporanea_con_successiva_reimp	amount	Ammontare Esborsi / Importazione temporanea con successiva reimp.|Importazione temporanea con successiva reimp.	sum
+MEF/KK1	importazione_temporanea_con_successiva_reimp	amount	Ammontare Esborsi / Importazione temporanea con successiva reimp.|Importazione temporanea con successiva reimp.|Ammontare Esborsi / Importazione temporanea con successiva reimp. defin.	sum
 MEF/KK1	prestazione_di_servizi	amount	Prestazione di servizi	sum
 MEF/KK1	trasferimento_intracomunitario	amount	Trasferimento intracomunitario	sum
 MEF/KK1	altro	amount	Altro	sum
@@ -729,11 +738,11 @@ MEF/UE	totale	amount	Totale	sum
 MEF/UE	id_ditta	company		ditta
 MEF/UE	id_nazione	country		nazione_di_provenienza
 # MEF lines under an authorisation: riga_autorizzazione, as EE1 (maintainer, 2026-10-25).
-MEF/FF	numero_autorizzazione	code	Numero Autorizzazione	
+MEF/FF	numero_autorizzazione	code	Numero Autorizzazione|Numero	
 MEF/FF	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/FF	causale	text	Causale	
-MEF/FF	importi_segnalati	amount	Importi Segnalati	sum
-MEF/FF	importi_accessori_segnalati	amount	Importi Accessori Segnalati	sum
+MEF/FF	importi_segnalati	amount	Importi Segnalati|Importo Segnalazioni	sum
+MEF/FF	importi_accessori_segnalati	amount	Importi Accessori Segnalati|Importi Acc. Segnalati	sum
 MEF/FF	riga_autorizzazione	unit		numero_autorizzazione
 MEF/FF	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/GG	utilizzatore_finale	carry	Utilizzatore Finale	
@@ -769,7 +778,7 @@ MEF/GG1	id_nazione	country		utilizzatore_finale
 MEF/HH1	riga_autorizzazione	unit		numero_autorizzazione
 MEF/HH1	id_nazione	country		utilizzatore_finale
 MEF/II1	ditta	carry	Ditta	
-MEF/II1	numero_autorizzazione	code	Numero Autorizzazione	
+MEF/II1	numero_autorizzazione	code	Numero Autorizzazione|Numero	
 MEF/II1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/II1	causale	text	Causale	
 MEF/II1	totale	amount	Totale	sum
@@ -778,8 +787,8 @@ MEF/II1	riga_autorizzazione	unit		numero_autorizzazione
 MEF/II1	id_nazione	country		utilizzatore_finale riga_autorizzazione
 MEF/JJ	ditta	carry	Ditta	
 MEF/JJ1	ditta	carry	Ditta	
-MEF/JJ	numero_autorizzazione	code	Numero Autorizzazione	
-MEF/JJ1	numero_autorizzazione	code	Numero Autorizzazione	
+MEF/JJ	numero_autorizzazione	code	Numero Autorizzazione|Numero	
+MEF/JJ1	numero_autorizzazione	code	Numero Autorizzazione|Numero	
 MEF/JJ	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/JJ1	utilizzatore_finale	text	Utilizzatore Finale	
 MEF/JJ	causale	text	Causale	
@@ -837,6 +846,11 @@ DOG/A1C89/N2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale 
 DOG/A1C89/N2	id_nazione	country		paese
 DOG/A1C89/O2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C89/O2	id_nazione	country		paese
+DOG/A1C89/P2	area_geografica	code	Area geografica	
+DOG/A1C89/P2	paese	text	Paese	
+DOG/A1C89/P2	numero_operazioni_svolte	number	Numero di operazioni svolte	
+DOG/A1C89/P2	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/P2	id_nazione	country		paese
 DOG/A1C89/O2APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
 DOG/A1C89/O2APPENDICE	id_nazione	country		paese
 MAE/T1	sezione	group		
@@ -848,8 +862,8 @@ MAE/T1	variaz_numero	years	Variaz. Y/Y-1|Variaz. Y/Y-2|Variaz. Y/Y-3	text under 
 MAE/T3	voce	text		
 MAE/T3	valore	periods	Y-19-Y-15|Y-14-Y-10|Y-9-Y-5|Y-4-Y	
 MAE/T4	fascia	text	In Mio EUR	
-MAE/T4	n_autorizzazioni	years	Y-4|Y-3|Y-2|Y-1|Y	sum
-MAE/T4	valore_euro	years	Y-4|Y-3|Y-2|Y-1|Y	sum
+MAE/T4	n_paesi_destinatari	years	Y-4|Y-3|Y-2|Y-1|Y|Paesi destinatari	sum
+MAE/T4	valore_euro	years	Y-4|Y-3|Y-2|Y-1|Y|Valore complessivo autorizzazioni	sum
 MAE/T4	percentuale	years	Y-4|Y-3|Y-2|Y-1|Y	sum
 MAE/T5	area	text		
 MAE/T5	valore	years	Y-4|Y-3|Y-2|Y-1|Y	sum
