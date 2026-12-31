@@ -142,6 +142,13 @@ def tables(db):
         ORDER BY d.sql_table, d.year""")}
 
 
+def captions(db):
+    """Each year's printed title of each table: `tables` keeps the latest year's alone."""
+    return {(r["sql_table"], r["year"]): r["caption"] for r in rows(db, """
+        SELECT DISTINCT d.sql_table, d.year, v.caption
+        FROM column_def d JOIN view_def v USING (year, table_key)""")}
+
+
 def columns(db, table):
     return [r[1] for r in db.execute(f'PRAGMA table_info("{table}")')]
 
@@ -486,13 +493,13 @@ def interroga(sql: str) -> dict[str, Any]:
     got, truncated, read, functions = run(sql)
     with connect() as db:
         url = {r["file"]: r["url"] for r in rows(db, "SELECT file, url FROM fonte")}
-        known, sources = tables(db), []
+        known, titles, sources = tables(db), captions(db), []
         for table in sorted({t for t, _ in read} & set(known)):
             for r in rows(db, f'SELECT year, source_file, min(pdf_page) AS da, max(pdf_page) AS a '
                               f'FROM "{table}" GROUP BY 1, 2'):
                 sources.append({"tabella": table, "codice": known[table]["codice"],
                                 "sezione": SECTIONS[known[table]["codice"].split("/")[0]],
-                                "anno": r["year"], "titolo": known[table]["titolo"],
+                                "anno": r["year"], "titolo": titles.get((table, r["year"])),
                                 "pagine_pdf": [r["da"], r["a"]],
                                 "url": f"{url[r['source_file']]}#page={r['da']}"})
         notes = warnings(db, sql, read, functions, got)

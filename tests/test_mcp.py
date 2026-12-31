@@ -193,6 +193,25 @@ def test_example_questions_answer_their_year_only(database, tmp_path):
             assert all_years.execute(sql).fetchall() == alone.execute(sql).fetchall(), n
 
 
+def test_each_year_is_told_by_its_own_title(database, tmp_path):
+    every, _ = build_site.build(build_site.ROOT, tmp_path / "site")
+    before, srv.DB = srv.DB, every
+    try:
+        sources = srv.interroga("SELECT year FROM mae_a2 GROUP BY year")["fonti"]
+    finally:
+        srv.DB = before
+    assert len(sources) > 1
+    for s in sources:  # the printed title says its own period
+        assert f"31/12/{s['anno']}" in s["titolo"], s["anno"]
+
+
+def test_the_questions_ask_their_year_only(database, tmp_path):
+    every, _ = build_site.build(build_site.ROOT, tmp_path / "site")
+    with sqlite3.connect(database) as alone, sqlite3.connect(every) as all_years:
+        for q in eval_questions.questions("2025"):
+            assert all_years.execute(q["sql"]).fetchall() == alone.execute(q["sql"]).fetchall(), q["id"]
+
+
 def test_example_questions_raise_no_warning(database):
     with sqlite3.connect(database) as db:
         found = db.execute("SELECT n, sql FROM esempio").fetchall()
