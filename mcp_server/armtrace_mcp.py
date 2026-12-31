@@ -52,6 +52,11 @@ TRANSACTION = "Importo Transazione"  # the causale of the sale itself
 SIMILAR = 0.74  # irak / iraq is 0.75
 # How surely a Customs row and a licence row are one contract (maintainer, 2026-12-30).
 GRADES = ("forte", "probabile", "debole", "nessuno")
+NATIONS = {"country": "una riga per nazione (id, name): name è il nome da mostrare per un "
+                      "id_nazione",
+           "country_name": "ogni grafia stampata (name) con l'id della nazione: id 0 non nomina "
+                           "un paese; `a+b` sono due, stampati come un nome solo. Nelle altre "
+                           "tabelle non serve: hanno già id_nazione (Difesa 4: id_nazioni)"}
 MAX_LINKS = 50  # a link is two descriptions and two addresses: more would not be read
 SERVICES = "03"  # mae_a1.tipo: Tabella 12's SERVIZI, by its quantities
 CUT = 20  # characters: a description that long, and the start of the other, is it cut short
@@ -60,6 +65,10 @@ INSTRUCTIONS = """\
 ArmTrace: le tabelle delle Relazioni ex legge 185/1990 sull'export italiano di armamenti.
 - Rispondi solo con ciò che restituisce `interroga`. Se i dati non bastano, dillo.
 - Prima di scrivere SQL usa `cerca`, poi `descrivi` sulle tabelle scelte.
+- Un paese è scritto in modi diversi da una tabella all'altra: filtra, raggruppa e unisci
+  per `id_nazione` (Difesa 4: la lista `id_nazioni`), non per il nome stampato. `cerca` dà
+  l'id e le grafie; il nome è in `country` (country.id = id_nazione). Senza id la voce non
+  è un paese (PAESI NATO).
 - Per collegare autorizzazioni ed esportazioni di un'impresa usa `collega`, e di' il grado.
 - Il lavoro compreso in un'autorizzazione (servizi, `tipo` 03 in mae_a1) non passa in dogana:
   un esportato inferiore all'autorizzato non dice che la licenza sia ancora aperta.
@@ -128,16 +137,46 @@ def columns(db, table):
     return [r[1] for r in db.execute(f'PRAGMA table_info("{table}")')]
 
 
+def letters(text):
+    return re.sub(r"[^a-z0-9]", "", plain(text))
+
+
+def nations(db, want):
+    """The nations one of whose spellings holds `want` (`U.S.A` is `USA`), each with every
+    spelling and the id columns that carry it."""
+    held = {}
+    for r in rows(db, "SELECT c.id, c.name AS nome, n.name AS grafia FROM country c "
+                      "JOIN country_name n ON n.id = c.id ORDER BY c.name, n.name"):
+        held.setdefault((r["id"], r["nome"]), []).append(r["grafia"])
+    ids = [(t, col) for t in tables(db) for col in columns(db, t)
+           if col in ("id_nazione", "id_nazioni")]  # not in column_def, which is what is printed
+    out = []
+    for (number, name), spellings in held.items():
+        if not any(want in plain(s) or letters(want) == letters(s) for s in (name, *spellings)):
+            continue
+        where = []
+        for t, col in ids:
+            source = (f'"{t}" t, json_each(t."{col}") j WHERE j.value' if col == "id_nazioni"
+                      else f'"{t}" t WHERE t."{col}"')
+            if db.execute(f"SELECT 1 FROM {source} = ? LIMIT 1", (number,)).fetchone():
+                where.append(f"{t}.{col}")
+        out.append({"id_nazione": number, "nome": name, "grafie": spellings, "colonne_id": where})
+    return out
+
+
 @server.tool(annotations=READ_ONLY)
 def cerca(testo: str) -> dict[str, Any]:
-    """Trova le tabelle per titolo o contenuto, e come un paese, un'impresa o una banca è
-    scritto in ciascuna tabella. Una sola parola o un solo nome per volta."""
+    """Trova le tabelle per titolo o contenuto; di un paese l'id_nazione, le grafie e le
+    tabelle che lo hanno; di un'impresa o di una banca il suo id. Una sola parola o un solo
+    nome per volta."""
     want = plain(testo)
     if len(want) < 2:
         raise ToolError("scrivi almeno due lettere")
     about = descriptions()
     with connect() as db:
         same, near = {}, {}
+        found_nations = nations(db, want)
+        spelt = {s for n in found_nations for s in n["grafie"]}
         for d in rows(db, "SELECT DISTINCT sql_table, col FROM column_def "
                           "WHERE type IN ('text', 'carry') ORDER BY 1, 2"):
             table, col = d["sql_table"], d["col"]
@@ -145,7 +184,7 @@ def cerca(testo: str) -> dict[str, Any]:
                 continue
             for (name,) in db.execute(f'SELECT DISTINCT "{col}" FROM "{table}" '
                                       f'WHERE "{col}" IS NOT NULL ORDER BY 1').fetchall():
-                if want in plain(name):
+                if want in plain(name) or name in spelt:
                     same.setdefault(name, []).append(f"{table}.{col}")
                 elif len(name) < 60 and similar(want, name):
                     near.setdefault(name, []).append(f"{table}.{col}")
@@ -154,6 +193,7 @@ def cerca(testo: str) -> dict[str, Any]:
                  if want in plain(" ".join([r["titolo"] or "", *about.get(t, {}).values()]))]
         return {
             "tabelle": sorted(found, key=lambda r: r["misura"] is None)[:40],
+            "nazioni": found_nations,
             "paesi": same,
             "nomi_simili_da_verificare": near,
             "imprese": [r for r in rows(db, "SELECT id AS id_ditta, name AS nome FROM company")
@@ -169,6 +209,10 @@ def descrivi(tabella: str) -> dict[str, Any]:
     si possono sommare e come, esito dei controlli sui totali stampati, note, una riga e le
     domande d'esempio che la usano."""
     with connect() as db:
+        if tabella in NATIONS:
+            return {"tabella": tabella, "descrizione": NATIONS[tabella],
+                    "tutte_le_colonne": columns(db, tabella),
+                    "riga_esempio": rows(db, f'SELECT * FROM "{tabella}" LIMIT 1')}
         info = tables(db).get(tabella)
         if not info:
             raise ToolError(f"tabella sconosciuta: {tabella}; usa `cerca`")
@@ -273,7 +317,9 @@ def warnings(db, sql, read, functions, got):
                 out.append(f"{table}.{col}: vuota in {n} righe, è stampata solo sulla riga che apre "
                            "l'autorizzazione; filtrarla da sola perde righe. Unisci la tabella a sé "
                            "stessa (a.year = t.year AND a.row_ord = t.riga_autorizzazione) e usa "
-                           f"coalesce(t.{col}, a.{col})")
+                           f"coalesce(t.{col}, a.{col})"
+                           + ("; oppure filtra per id_nazione, che è su tutte le righe"
+                              if "id_nazione" in columns(db, table) else ""))
     for table in sorted({t for t, _ in read}):
         for r in rows(db, "SELECT DISTINCT c.table_key, c.check_name, c.printed, c.computed "
                           "FROM check_result c JOIN column_def d USING (year, table_key) "

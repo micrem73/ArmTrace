@@ -1088,3 +1088,12 @@ Chosen on the review page (one choice per point, from the source pages and the f
 - **Limits**: licences valued only for customs (439) do not count in the totals; countries
   with many licences cannot be solved by sums; MEF's end user is not proved to be A1's
   country of destination; licences of earlier years are not in the database.
+
+## 2026-12-31 MCP server: nations by id
+
+- **Asked** (maintainer): join the server to the `country` table. `cerca` gives a nation's
+  id, every printed spelling and the columns carrying the id; the instructions, the
+  descriptions and the unfilled-country warning say to filter and join by `id_nazione`.
+- A spelling of the same nation (`Kenia`) is now a certain match, not a "similar name".
+- Not changed: `tools/licence_countries.py` still compares names (2025: MEF II, B7 and B6
+  spell their common nations alike).

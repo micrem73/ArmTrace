@@ -115,7 +115,7 @@ Started on 2025 before Phase 2 ends (2026-10-19): 2024 and 2025 are catalogued a
 4. Done: totals computed by queries, and the unsupported-amount check on live answers (Claude Code only), not only in the eval.
 5. Done for authorisation and Customs rows (`collega`: company, contract amount, material; forte, probabile, debole). Not for bank rows: MEF prints no material, and neither MAE A1 nor Dogane M prints a country.
 6. Load 2022–2024 into the database.
-7. A shared country id.
+7. Done: a shared country id (`id_nazione`, `lib/countries.py`), used by `cerca`, the instructions and the descriptions.
 
 No step checks the sentences the model writes around the figures: that stays with the test questions and a person's reading.
 

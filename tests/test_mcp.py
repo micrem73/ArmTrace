@@ -193,8 +193,9 @@ def test_example_questions_raise_no_warning(database):
 def test_search_finds_other_spellings():
     kenya = srv.cerca("Kenya")
     assert "mae_b1.paese_di_destinazione" in kenya["paesi"]["KENYA"]
-    assert "dog_a1c2_m2.paese" in kenya["nomi_simili_da_verificare"]["Kenia"]
-    assert "Irak" in srv.cerca("iraq")["nomi_simili_da_verificare"]
+    assert "dog_a1c2_m2.paese" in kenya["paesi"]["Kenia"]  # one nation, one id
+    assert "Irak" in srv.cerca("iraq")["paesi"]
+    assert "KENYA" in srv.cerca("kenja")["nomi_simili_da_verificare"]  # a typo is only similar
     assert srv.cerca("rwm")["imprese"] == [{"id_ditta": 134, "nome": "RWM ITALIA S.P.A."}]
 
 
@@ -506,3 +507,28 @@ def test_tables_described_as_restating_one_another_do(database):
              for x, y in [(total(database, *a), total(database, *b))]
              if abs(x - y - printed.get(a[:2], 0)) > 0.1]
     assert wrong == []
+
+
+def test_a_nation_is_found_whatever_its_spelling(database):
+    for asked, other in (("Paesi Bassi", "OLANDA"), ("Regno Unito", "GRAN BRETAGNA"), ("U.S.A", "USA")):
+        got = srv.cerca(asked)
+        (nation,) = got["nazioni"]
+        assert other in nation["grafie"], asked
+        # The id finds in each table named what one spelling alone would miss.
+        assert len(nation["colonne_id"]) > 5, asked
+        for column in nation["colonne_id"]:
+            table, col = column.split(".")
+            of = f"j.value = {nation['id_nazione']}" if col == "id_nazioni" else f"t.{col} = {nation['id_nazione']}"
+            each = f", json_each(t.{col}) j" if col == "id_nazioni" else ""
+            assert rows(database, f"SELECT 1 FROM {table} t{each} WHERE {of} LIMIT 1"), column
+    assert srv.cerca("PAESI NATO")["nazioni"] == []
+
+
+def test_the_nation_tables_are_described_and_the_id_is_told():
+    for table in ("country", "country_name"):
+        assert "id_nazione" in srv.descrivi(table)["descrizione"]
+    assert "id_nazione" in srv.INSTRUCTIONS
+    assert not any("per nome del paese" in about["unioni"] for about in srv.descriptions().values())
+    (warning,) = srv.interroga("SELECT totale FROM mef_ii WHERE utilizzatore_finale = 'ISRAELE'")["avvisi"]
+    assert "id_nazione" in warning
+    assert srv.interroga("SELECT count(DISTINCT id_nazione) FROM mef_ii")["avvisi"] == []
