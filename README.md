@@ -28,6 +28,18 @@ python3 -m http.server -d site 8000            # try it at http://localhost:8000
 make check                                     # lint and tests
 ```
 
+### Ask Claude (local, draft)
+
+`mcp_server/` lets Claude query the database, read-only: every answer comes with its SQL, the
+page of the official report and warnings about sums that go wrong. After `build_site.py`, once,
+from the repo's folder:
+
+```bash
+claude mcp add --scope user armtrace -- python3 "$PWD/mcp_server/armtrace_mcp.py"
+```
+
+Then ask in any Claude Code session. How often it answers correctly: `make eval-questions`.
+
 The database is also in the repo: `Out/2025/armtrace-2025.sqlite` (and `.sql`).
 Example questions are in `queries/2025.sql`.
 
@@ -40,6 +52,7 @@ Example questions are in `queries/2025.sql`.
 | `lib/`, `editions/` | the reading code; one file per edition for what differs |
 | `tools/`, `tests/` | helpers, the explorer build, the test suite |
 | `web/` | the explorer |
+| `mcp_server/` | the MCP server, and what each table means (`descrizioni.tsv`) |
 | `queries/` | example questions, shown in the explorer |
 
 ## More

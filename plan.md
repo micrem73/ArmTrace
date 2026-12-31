@@ -97,7 +97,7 @@ Started on 2025 before Phase 2 ends (2026-10-19): 2024 and 2025 are catalogued a
 
 **Done when:** the tables of the verified years load into the database, each row points to its source page, the printed totals match, and the maintainer has checked a sample against the source pages.
 
-## Phase 4: MCP server (M)
+## Phase 4: MCP server (M) (local version built 2026-12-30, `mcp_server/`)
 
 1. Implement a read-only MCP server over the database (M1, M2).
 2. Expose the schema and data dictionary as context (M3).
@@ -106,6 +106,18 @@ Started on 2025 before Phase 2 ends (2026-10-19): 2024 and 2025 are catalogued a
 5. Query logging: implement locally, keep it off by default until the retention policy is decided (M7). **[decide]**
 
 **Done when:** an MCP client can list the schema, run a valid query and receive rows with their sources, and every unsafe statement in the test set is rejected.
+
+### Reliability of the MCP server (from use, 2026-12-30), in order of use
+
+1. Done: test questions from real cases (negative balance, `PAESI NATO` counted as a country, extensions beside new licences, an earlier year in a comparison table).
+2. Descriptions for every extracted table (22 of 151 written at the start).
+3. Done: warnings computed by the server: `PAESI NATO` counted, extensions summed, causali mixed.
+4. Done: totals computed by queries, and the unsupported-amount check on live answers (Claude Code only), not only in the eval.
+5. Done for authorisation and Customs rows (`collega`: company, contract amount, material; forte, probabile, debole). Not for bank rows: MEF prints no material, and neither MAE A1 nor Dogane M prints a country.
+6. Load 2022–2024 into the database.
+7. A shared country id.
+
+No step checks the sentences the model writes around the figures: that stays with the test questions and a person's reading.
 
 ## Phase 5: LLM layer (L)
 

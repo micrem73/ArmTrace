@@ -1013,3 +1013,78 @@ Chosen on the review page (one choice per point, from the source pages and the f
 - **Explorer**: table pages show the nation's name beside the printed one; examples 3, 6
   and 9 join by id (same answers). No page of its own for nations (maintainer, 2026-12-30);
   their spellings are in `country_name`, read in the SQL view.
+
+## 2026-12-30 MCP server: a local version first
+
+- **Built for local use, in `mcp_server/`** (maintainer: "Build it for local use and test it"), as
+  `plan.md` Phase 4 foresaw; the line of `CLAUDE.md` that kept the query server out is changed.
+  A public address waits for the results of the question set.
+- **One dependency, `mcp`** (the protocol's own Python SDK), used by the server and its tests only.
+- **SQLite itself refuses what is not a SELECT** (an authorizer on a read-only connection), not a
+  reading of the SQL text: a write hidden in a comment or a CTE is refused the same way.
+- **Warnings are computed from what the database already holds**: `column_def.sum_sql` (A1 `euro`:
+  385 M against 7,72 bn), `riga_autorizzazione` (MEF II, Israel: 6,3 M against 13,5 M, the
+  country being printed once per authorisation), `check_result` (printed totals that do not add up).
+- **Queries are not logged** (M7 stays open: retention policy).
+- **Drafts for the maintainer to correct**: `mcp_server/descrizioni.tsv` (22 tables), written from
+  the printed titles, this file and the 2025 data, not checked on the report's pages; and 30
+  questions (`tests/evals/questions-2025.tsv`). The acceptable error rate is not set.
+
+## 2026-12-30 MCP server: three more warnings
+
+- **`PAESI NATO`, extensions, mixed causali** are now said by the server with the result, not
+  only in `descrizioni.tsv`. They are read from the database: the label in the rows, `PROROGHE`
+  in the printed title, a causale column that holds `Importo Transazione`. No list of tables.
+- **A warning, never a refusal**: the figures are unchanged. Explorer example 1 ranks
+  destinations as B1 prints them, `PAESI NATO` among them, and keeps that warning.
+- **Not caught**: global licences (MAE N, O, P) read beside extensions, whose titles do not
+  say export or import; a country count made without `count(DISTINCT ...)`.
+
+## 2026-12-30 Amounts in live answers are checked by the Stop hook
+
+- **`guard.py stop` sends back an answer** that links report pages and states an amount that no
+  armtrace query of the conversation returned, using the eval's own `unsupported`. The person's
+  own figures are not flagged. Sent back up to 3 times (`SEND_BACKS`), link or no link; then the
+  person gets a warning on screen (maintainer: it must not pass the second time). The hook
+  runs after the answer is shown: it has it corrected, it cannot hide it.
+- **In Claude Code in this repository only**: an MCP server never sees the answer, so another
+  client has the instructions and nothing else.
+- **Not caught**: counts and percentages (only amounts of money are read), an answer with no
+  link to a report, figures returned to a subagent.
+
+## 2026-12-30 MCP: linking licences to Customs rows
+
+- **Fourth tool, `collega`** (MAE A1 against Dogane M, one company): grades agreed with the
+  maintainer, none "certain", as no licence number is printed in both. forte: same amount and
+  currency, same material text; probabile: same amount, one text the cut start (20 characters
+  or more) of the other; debole: only the amount or only the text. Compared as words, so case
+  and punctuation do not count.
+- **2025 rows**: 1631 forte, 191 probabile, 1416 debole, 3007 none, of 6245. Not checked on the
+  pages. Licences of earlier years are not in the database.
+- **Work never passes customs** (maintainer): a licence that includes it is used up with less
+  in Customs than authorised. `collega` flags the items whose amount covers a SERVIZI item
+  (`mae_a1.tipo` 03; the four codes' quantities equal Tabella 12's), and the instructions say
+  that a lower export does not mean an open licence. Work written only in the description of
+  another type (4 rows of type 01 say SERVIZI) is not flagged.
+- **Banks left out**: MEF prints no material; A1 and M print no country. Company and amount only.
+
+## 2026-12-31 Licences and countries, a one-off analysis
+
+- **Asked** (maintainer): put MAE A1's licences (company, no country) together with the
+  countries (B7: no company), with a degree. A one-off TSV; explorer and MCP server
+  unchanged; where undecided, list the possible countries and choose none.
+  `tools/licence_countries.py 2025` → `Out/2025/autorizzazioni-paese.tsv` (not in git).
+- **Witnesses**: the totals by country (B7; B6 for cooperation), where one group of at most
+  four licences alone makes number, sum and categories; MEF II's payments by company, with
+  licence number and country. Customs added beside, with `collega`'s degrees.
+- **Result 2025**, 2576 licences: forte 311, probabile 58, debole 46, not determined 2161.
+  Forte: two witnesses, or one that is rarely a coincidence.
+- **Measured**: totals alone against MEF agree 15 of 16 (B7 11 of 12, B6 4 of 4), a small
+  sample. A part payment names the right licence 7 times in 11 (exact payments cut in half),
+  so it is graded debole. 4 exact payments name a country without the category (refused):
+  an equal amount alone is sometimes a coincidence.
+- **A country cannot receive more than it prints**: 6 links withdrawn (Arabia Saudita,
+  Slovenia).
+- **Limits**: licences valued only for customs (439) do not count in the totals; countries
+  with many licences cannot be solved by sums; MEF's end user is not proved to be A1's
+  country of destination; licences of earlier years are not in the database.

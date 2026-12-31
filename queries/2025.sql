@@ -158,7 +158,7 @@ LIMIT 20;
 --    Le righe dei riepiloghi per paese di MAE e Dogane e i pagamenti segnalati al Tesoro.
 --    Una tabella senza righe per il paese non compare (Israele: nessuna licenza di
 --    esportazione definitiva nel 2025). Le righe non vanno sommate: misurano cose diverse
---    e possono sovrapporsi. Per un altro paese, cambiare il nome nella prima riga: vale
+--    e possono sovrapporsi; i pagamenti al Tesoro sono distinti per causale. Per un altro paese, cambiare il nome nella prima riga: vale
 --    una qualsiasi delle grafie stampate (tabella country_name).
 WITH p(id) AS (SELECT id FROM country_name WHERE name = 'ISRAELE')
 SELECT 'MAE B1: autorizzazioni all''esportazione definitiva' AS dato,
@@ -234,29 +234,29 @@ UNION ALL
 SELECT 'Dogane MT13: trasferimenti nell''UE con autorizzazioni globali', numero_operazioni_svolte, valore_euro, source_file, pdf_page
   FROM dog_a10quater_mt13, p WHERE id_nazione = p.id
 UNION ALL
-SELECT 'MEF GG: pagamenti su esportazioni definitive (autorizzazioni)',
+SELECT 'MEF GG: pagamenti su esportazioni definitive (autorizzazioni), ' || coalesce(causale, 'senza causale'),
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM mef_gg, p WHERE id_nazione = p.id
-  GROUP BY id_nazione
+  GROUP BY causale
 UNION ALL
-SELECT 'MEF GG1: pagamenti su esportazioni temporanee (autorizzazioni)',
+SELECT 'MEF GG1: pagamenti su esportazioni temporanee (autorizzazioni), ' || coalesce(causale, 'senza causale'),
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM mef_gg1, p WHERE id_nazione = p.id
-  GROUP BY id_nazione
+  GROUP BY causale
 UNION ALL
-SELECT 'MEF HH: pagamenti su importazioni definitive (autorizzazioni)',
+SELECT 'MEF HH: pagamenti su importazioni definitive (autorizzazioni), ' || coalesce(causale, 'senza causale'),
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM mef_hh, p WHERE id_nazione = p.id
-  GROUP BY id_nazione
+  GROUP BY causale
 UNION ALL
-SELECT 'MEF HH1: pagamenti su importazioni temporanee (autorizzazioni)',
+SELECT 'MEF HH1: pagamenti su importazioni temporanee (autorizzazioni), ' || coalesce(causale, 'senza causale'),
        count(DISTINCT numero_autorizzazione), sum(totale), min(source_file), min(pdf_page)
   FROM mef_hh1, p WHERE id_nazione = p.id
-  GROUP BY id_nazione
+  GROUP BY causale
 UNION ALL
-SELECT 'MEF UE: importazioni intracomunitarie (segnalazioni)', count(*), sum(totale), min(source_file), min(pdf_page)
+SELECT 'MEF UE: importazioni intracomunitarie (segnalazioni), ' || coalesce(causale, 'senza causale'), count(*), sum(totale), min(source_file), min(pdf_page)
   FROM mef_ue, p WHERE id_nazione = p.id
-  GROUP BY id_nazione
+  GROUP BY causale
 UNION ALL
 SELECT 'MEF LGP: licenze globali di programma (segnalazioni)', count(*), sum(importi), min(source_file), min(pdf_page)
   FROM mef_lgp, p WHERE id_nazione = p.id
