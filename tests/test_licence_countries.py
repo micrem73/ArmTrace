@@ -1,0 +1,117 @@
+"""tools/licence_countries.py: which country each licence of MAE A1 went to, with a degree.
+
+The countries are deduced, never printed beside the licence: a test here fails when the
+tool says more than the tables show.
+"""
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import licence_countries as lc  # noqa: E402
+
+DB = ROOT / "site" / "armtrace.sqlite"
+
+
+def licence(ident, euro, cats=("001",), firm=1, date="2025-06-01"):
+    return {"id": ident, "firm": firm, "date": date, "value": euro * 100, "items": frozenset(cats)}
+
+
+def country(n, euro, cats=("001",)):
+    return {"n": n, "value": euro * 100, "items": frozenset(cats)}
+
+
+def test_two_groups_that_make_the_total_decide_nothing():
+    cands = [licence(i, euro) for i, euro in enumerate((10, 20, 30))]
+    cands.append(licence(3, 0))
+    assert len(lc.Subsets(cands).find(3000, 2)) == 2  # 30 alone, 10 + 20
+    found, _ = lc.solve({"X": country(2, 30)}, cands, {})
+    assert found == {}
+
+
+def test_one_group_is_taken_and_its_chance_of_being_a_coincidence_told():
+    cands = [licence(1, 1234), licence(2, 5678), licence(3, 99999)]
+    found, _ = lc.solve({"X": country(2, 6912)}, cands, {})
+    assert {k: v["country"] for k, v in found.items()} == {1: "X", 2: "X"}
+    assert all(v["grade"] == "forte" for v in found.values())
+
+
+def test_a_payment_whose_country_lacks_the_category_is_refused():
+    cands = [licence(1, 1000, ("003",))]
+    payments = [{"firm": 1, "number": 100100, "country": "X", "paid": 100000}]
+    links, refused = lc.payment_links(payments, cands, {"X": [country(1, 5, ("010",))]}, 99000)
+    assert links == {} and len(refused) == 1
+    links, refused = lc.payment_links(payments, cands, {"X": [country(1, 5, ("003",))]}, 99000)
+    assert links[1][0]["grade"] == "forte" and refused == []
+
+
+def test_an_old_number_and_a_part_payment_are_weaker():
+    cands = [licence(1, 1000), licence(2, 7000, ("018",), firm=2)]
+    countries = {"X": [country(1, 1000)], "Y": [country(1, 7000, ("018",))]}
+    payments = [{"firm": 1, "number": 90000, "country": "X", "paid": 100000},
+                {"firm": 2, "number": 100200, "country": "Y", "paid": 350000}]
+    links, _ = lc.payment_links(payments, cands, countries, 99000)
+    assert links[1][0]["grade"] == "probabile" and links[2][0]["grade"] == "debole"
+
+
+@pytest.fixture(scope="module")
+def rows():
+    if not DB.exists():
+        pytest.skip("site/armtrace.sqlite missing: python3 tools/build_site.py")
+    return lc.build(DB, 2025)
+
+
+def test_every_licence_is_there_once_and_the_totals_agree(rows):
+    assert len(rows) == 2576
+    assert sum(not r["programma"] for r in rows) == 2292
+
+
+def test_countries_the_totals_alone_fix(rows):
+    at = {}
+    for r in rows:
+        at.setdefault(r["paese"], []).append((r["operatore"], r["data"], r["euro"]))
+    assert ("BENELLI ARMI S.p.A.", "2025-10-30", "4975.00") in at["BRUNEI"]
+    assert {("FIOCCHI MUNIZIONI S.p.A.", "2025-02-19", "170000.00"),
+            ("ITALWATT S.r.l.", "2025-02-26", "9992.00")} <= set(at["CIPRO"])
+
+
+def test_no_country_without_a_degree_and_a_reason(rows):
+    for r in rows:
+        assert r["grado"] in lc.GRADES, r
+        assert bool(r["paese"]) == (r["grado"] != lc.UNKNOWN), r
+        assert not (r["paese"] and r["paesi_possibili"]), r
+        assert not r["paese"] or r["prova"], r
+        assert "#page=" in r["url_a1"]
+
+
+def test_two_runs_give_the_same_rows(rows):
+    assert lc.build(DB, 2025) == rows
+
+
+def test_no_country_receives_more_than_it_prints(rows):
+    db = lc.sqlite3.connect(f"{DB.as_uri()}?mode=ro", uri=True)
+    db.row_factory = lc.sqlite3.Row
+    for table, countries in zip((False, True), lc.totals(db, 2025)):
+        pool = [dict(r, cents=round(100 * float(r["euro"]))) for r in rows if bool(r["programma"]) == table]
+        assert lc.over(pool, countries) == []
+    db.close()
+
+
+def test_licences_are_chosen_by_country_number_material_and_company(rows):
+    cyprus = lc.select(rows, paese="cipro")
+    assert cyprus and all(r["paese"] == "CIPRO" or "CIPRO" in r["paesi_possibili"] for r in cyprus)
+    assert [r["operatore"] for r in lc.select(rows, numero=99892)] == ["FIOCCHI MUNIZIONI S.p.A."]
+    assert all("MISCELATORE" in r["materiali"] for r in lc.select(rows, materiale="miscelatore"))
+    both = lc.select(rows, azienda="pravisani", materiale="miscelatore")
+    assert both and all("PRAVISANI" in r["operatore"] for r in both)
+    assert lc.select(rows, paese="atlantide") == []
+    # "niger" must not take Nigeria's licences
+    assert all(r["paese"] != "NIGERIA" for r in lc.select(rows, paese="niger"))
+
+
+def test_exports_count_every_row_that_is_surely_or_probably_the_licence(rows):
+    # Customs cuts two of this licence's five descriptions short: probabile, not left out
+    (only,) = lc.select(rows, paese="giamaica")
+    assert only["esportato"] == "74004.00" and only["grado_dogane"] == "probabile"

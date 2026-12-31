@@ -1031,3 +1031,24 @@ Chosen on the review page (one choice per point, from the source pages and the f
   that a lower export does not mean an open licence. Work written only in the description of
   another type (4 rows of type 01 say SERVIZI) is not flagged.
 - **Banks left out**: MEF prints no material; A1 and M print no country. Company and amount only.
+
+## 2026-12-31 Licences and countries, a one-off analysis
+
+- **Asked** (maintainer): put MAE A1's licences (company, no country) together with the
+  countries (B7: no company), with a degree. A one-off TSV; explorer and MCP server
+  unchanged; where undecided, list the possible countries and choose none.
+  `tools/licence_countries.py 2025` → `Out/2025/autorizzazioni-paese.tsv` (not in git).
+- **Witnesses**: the totals by country (B7; B6 for cooperation), where one group of at most
+  four licences alone makes number, sum and categories; MEF II's payments by company, with
+  licence number and country. Customs added beside, with `collega`'s degrees.
+- **Result 2025**, 2576 licences: forte 311, probabile 58, debole 46, not determined 2161.
+  Forte: two witnesses, or one that is rarely a coincidence.
+- **Measured**: totals alone against MEF agree 15 of 16 (B7 11 of 12, B6 4 of 4), a small
+  sample. A part payment names the right licence 7 times in 11 (exact payments cut in half),
+  so it is graded debole. 4 exact payments name a country without the category (refused):
+  an equal amount alone is sometimes a coincidence.
+- **A country cannot receive more than it prints**: 6 links withdrawn (Arabia Saudita,
+  Slovenia).
+- **Limits**: licences valued only for customs (439) do not count in the totals; countries
+  with many licences cannot be solved by sums; MEF's end user is not proved to be A1's
+  country of destination; licences of earlier years are not in the database.
