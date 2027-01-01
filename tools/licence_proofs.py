@@ -1,56 +1,106 @@
-"""What the country totals (B7, B6), MEF's end users and Customs' country totals (M2) prove about
-licences: true in every assignment that gives each country its number of licences, their sum and
-its categories, each paid licence its payment's end user, and no country more exports in a year
-than M2 prints for it (plan-risolutore.md).
+#!/usr/bin/env python3
+"""Which country each licence of MAE A1 went to, where that can be proved; no guesses.
 
-Every MEF number is one licence and only one (maintainer, 2027-01-01): of the same company, of the
-year whose numbers it is among, worth at least what was paid under it (instalments), going to its
-end user. Numbers before the first imported year ask for no licence here. --senza-numeri leaves
-this out. A number no licence can be is listed, and asks for nothing.
+    python3 tools/licence_proofs.py 2024 2025             # needs site/armtrace.sqlite; many minutes
+    python3 tools/licence_proofs.py 2025 --paese cipro --azienda fiocchi
 
-A licence's destination is its MEF end user (maintainer, 2027-01-01). Which payment is whose is
-not printed: only the `forte` links of `licence_countries.payment_links` are taken (the whole
-amount, one licence that could have it, a number of its own year). --senza-mef leaves them out.
+A licence is `certo` when every assignment puts it in that country that:
+- gives each country of B7 (B6 for cooperation programmes) its number of licences, their sum and
+  its categories;
+- makes every MEF II authorisation number one licence and only one (maintainer, 2027-01-01): of
+  the same company, of the year whose numbers it is among, worth at least what was paid under it
+  (instalments), going to the number's end user, which is its destination (maintainer);
+- gives no country more exports in a year than Customs prints for it (M2), over the licences a
+  contract is surely of (amount and text; Customs' destination taken as the licence's).
 
-So with Customs: only `forte` links of `licence_countries.customs` (no row with exports of earlier
-years is of its own year's licences), and Customs' destination taken as the licence's.
---senza-dogane leaves them out. The tool's other rules on payments (one MEF number a licence,
-refunds, none before its licence) decide which MEF links are `forte`.
-
-Two methods, both only ever taking a country away:
-- `narrow`: a licence stays a candidate of a country only while the country's number of
-  licences can still make its sum with it; then the numbers of all countries together. Exact
-  and fast, on B7 and B6;
-- `prove`: CP-SAT, one licence at a time: no solution without that country. Only B6 is small
-  enough: on B7 (2000 licences, 90 countries) no solution at all is found (measured 2024-2025).
+No payment is linked to a licence because the amounts are equal. Everything else is
+`non determinato`. Methods: bounds on each country's number and sum; a group of at most four
+licences that alone makes a country's total; the numbers of licences of all countries together;
+CP-SAT, one licence at a time, on B6 (on B7 it finds no solution at all, measured 2024-2025).
 A time limit reached proves nothing.
 
-    python3 tools/licence_proofs.py 2024 2025             # needs site/armtrace.sqlite
-    python3 tools/licence_proofs.py 2024 2025 --confronto # against licence_countries.py, and feeding it
-
-A path of its own, beside tools/licence_countries.py, which does not use it: writes
-Out/<year>/autorizzazioni-certe.tsv, one row per licence, `certo` or `non determinato`.
---senza-risolutore leaves CP-SAT out (seconds instead of many minutes, no ortools).
+Writes Out/<year>/autorizzazioni-certe.tsv, one row per licence. --paese, --numero, --materiale
+and --azienda print the licences chosen; they combine. --senza-numeri and --senza-dogane leave a
+constraint out; --senza-risolutore leaves CP-SAT out (no ortools needed).
 """
 import argparse
+import bisect
 import collections
 import csv
-import sqlite3
+import itertools
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-import eval_licences as ev  # noqa: E402
-import licence_countries as lc  # noqa: E402
+import licence_data as ld  # noqa: E402
 
-TOLERANCE = 5        # cents, as `licence_countries.over`
-SOLVER_TOLERANCE = 100  # looser than TOLERANCE: what cannot be done with it cannot without
+UNKNOWN = "non determinato"
+CERTAIN = "certo"
+TOLERANCE = 5            # cents
+SOLVER_TOLERANCE = 100   # looser than TOLERANCE: what cannot be done with it cannot without
 # CP-SAT's own measure of work, not seconds: the same input gives the same answer anywhere.
-SEARCH = 300.0       # to find one solution
-PROOF = 1.0          # to prove one licence
+SEARCH = 300.0           # to find one solution
+PROOF = 1.0              # to prove one licence
+MAX_GROUP = 4            # licences left in a country still searched as groups
+ENOUGH = 3000            # solutions: past any use, stop looking
+MAX_SHOWN = 5            # possible countries listed by name
+MAX_PRINTED = 20         # chosen licences printed in full
+DB = ROOT / "site" / "armtrace.sqlite"
+GROUPS = {}              # by what is sought: two groups that make it, or all there are
 
+class Subsets:
+    """The groups of at most MAX_GROUP valued licences that make a sum, to TOLERANCE."""
+
+    def __init__(self, cands):
+        self.c = sorted((c for c in cands if c["value"] > 0), key=lambda c: (c["value"], c["id"]))
+        self.by_value = collections.defaultdict(list)
+        for i, c in enumerate(self.c):
+            self.by_value[c["value"]].append(i)
+        self._pairs = None
+
+    def pairs(self):
+        if self._pairs is None:
+            found = collections.defaultdict(list)
+            for i, a in enumerate(self.c):
+                for j in range(i + 1, len(self.c)):
+                    found[a["value"] + self.c[j]["value"]].append((i, j))
+            self._pairs = found, sorted(found)
+        return self._pairs
+
+    def find(self, total, size, limit=ENOUGH):
+        """Up to `limit` groups: a caller that only asks "one, none or more" stops early."""
+        return list(itertools.islice(self.groups(total, size), limit))
+
+    def groups(self, total, size):
+        c, tol = self.c, range(-TOLERANCE, TOLERANCE + 1)
+        for t in tol:
+            yield from ((c[i],) for i in self.by_value.get(total + t, ()))
+        if size >= 2:
+            for i, a in enumerate(c):
+                for t in tol:
+                    yield from ((a, c[j]) for j in self.by_value.get(total + t - a["value"], ()) if j > i)
+        if size >= 3:
+            pairs, sums = self.pairs()
+            for i, a in enumerate(c):  # a licence and a pair after it
+                if a["value"] * 3 > total + 1:
+                    break
+                for t in tol:
+                    yield from ((a, c[j], c[k]) for j, k in pairs.get(total + t - a["value"], ()) if j > i)
+        if size >= 4:
+            small = sums[:bisect.bisect_right(sums, total // 2 + 1)]  # the smaller two
+            for t in tol:  # the sums that have their complement, found without a Python loop
+                for other in filter(pairs.__contains__, map((total + t).__sub__, small)):
+                    yield from ((c[i], c[j], c[k], c[m]) for k, m in pairs[other]
+                                for i, j in pairs[total + t - other] if j < k)
+
+def solutions(index, total, n, items, held, limit=ENOUGH):
+    """Groups that make a country: fewer than n only if licences of no value fill it, and
+    n of them must bring every category the country prints."""
+    found = (g for g in index.groups(total, min(n, MAX_GROUP))
+             if len(g) < n or held.union(*(c["items"] for c in g)) == items)
+    return list(itertools.islice(found, limit))
 
 def domains(countries, licences):
     """({licence id: countries it can be of}, ids whose categories no country has all of).
@@ -312,6 +362,42 @@ def place_numbers(numbers, can):
             refused |= {key, *(holder[k] for k in seen)}
     return taken, refused
 
+def by_groups(countries, licences, can):
+    """Where at most MAX_GROUP licences are still to come to a country and one group alone makes
+    what is left of its total, those are the country's. True where that takes something away."""
+    changed = False
+    for name, total in sorted(countries.items()):
+        sure = [a for a in licences if can[a["id"]] == {name}]
+        left, value = total["n"] - len(sure), total["value"] - sum(a["value"] for a in sure)
+        if not 0 < left <= MAX_GROUP or value <= TOLERANCE:
+            continue
+        cands = [a for a in licences if name in can[a["id"]] and len(can[a["id"]]) > 1
+                 and a["value"] <= value + TOLERANCE]
+        held = frozenset().union(*(a["items"] for a in sure))
+        now = {(a["id"], a["value"], a["items"]) for a in cands}
+        ids = {a["id"] for a in cands}
+        asked = (name, value, left, frozenset(total["items"]), held)
+        seen = GROUPS.get(asked)
+        # Candidates are only ever taken away: two groups still whole still make the total, and
+        # where all groups were seen no new one can turn up among fewer candidates.
+        if seen is None or not now <= seen[1] or (len(seen[0]) > 1 and not all(g <= ids for g in seen[0])):
+            got = solutions(Subsets(cands), value, left, total["items"], held, 2)
+            seen = GROUPS[asked] = ([frozenset(a["id"] for a in g) for g in got], frozenset(now))
+        whole = [g for g in seen[0] if g <= ids]
+        if len(whole) == 1 and len(seen[0]) == 1:
+            for k in whole[0]:
+                can[k] = {name}
+                changed = True
+    return changed
+
+
+def deduce(countries, licences, can, caps, exports):
+    """`narrow` and `by_groups` until neither takes anything away. False where the totals
+    cannot be met."""
+    while narrow(countries, licences, can, caps, exports):
+        if not by_groups(countries, licences, can):
+            return True
+    return False
 
 def certain(countries, licences, table, solver=False, links=None, caps=None, exports=None, numbers=None,
             reasons=None):
@@ -322,24 +408,23 @@ def certain(countries, licences, table, solver=False, links=None, caps=None, exp
         return {}, {}, []
     links, caps, exports = links or {}, caps or {}, exports or {}
     # what the totals prove by themselves, to say which proofs lean on MEF
-    alone, _, _ = certain(countries, licences, table) if links or caps else ({}, {}, [])
+    alone, _, _ = certain(countries, licences, table) if links or caps or numbers else ({}, {}, [])
     refused = []
     if links:
         can, refused = with_links(countries, can, {"links": links, "values": {a["id"]: a["value"] for a in licences}})
-    notes = [f"{table} {k}: il paese MEF {links[k]} non sta con i totali: collegamento non usato" for k in refused]
+    notes = [f"{table} {k}: il paese {links[k]} del numero MEF non sta con i totali: non usato" for k in refused]
     if caps:
         caps, exports, over, lost = with_caps(countries, licences, can, caps, exports)
         notes += [f"{table}: i totali non stanno con M2 {y} di {c}: il tetto non è usato" for y, c in over]
         notes += [f"{table} {k}: esportazioni Dogane oltre M2 di ogni paese possibile: collegamento non usato"
                   for k in lost]
-    if not narrow(countries, licences, can, caps, exports) or (counted := by_numbers(countries, can)) is None:
+    if not deduce(countries, licences, can, caps, exports) or (counted := by_numbers(countries, can)) is None:
         return {}, {}, [f"{table}: i totali non si possono soddisfare tutti insieme: nessuna certezza"]
     out = {}
 
     def said(k, country, how):
-        leans = (links or caps) and (k not in alone or alone[k][0] != country)
-        given = f"i totali {table}, gli utilizzatori finali MEF e M2 delle Dogane" if leans \
-            else f"i soli totali {table}"
+        leans = (links or caps or numbers) and (k not in alone or alone[k][0] != country)
+        given = f"i totali {table}, i numeri MEF e M2 delle Dogane" if leans else f"i soli totali {table}"
         why = f"{how}: con {given} nessun altro paese è possibile"
         if k in loose:
             why += " (categorie solo in parte fra quelle del paese)"
@@ -347,10 +432,10 @@ def certain(countries, licences, table, solver=False, links=None, caps=None, exp
 
     for k, country in links.items():
         if k in can and k not in refused:
-            out[k] = country, (reasons or {}).get(k, f"MEF II: pagato l'intero importo, utilizzatore finale {country}")
+            out[k] = country, (reasons or {}).get(k, f"MEF II: utilizzatore finale {country}")
     for k, cands in can.items():
         if len(cands) == 1 and k not in out:
-            said(k, next(iter(cands)), "numero e somma delle licenze")
+            said(k, next(iter(cands)), "numero e somma delle licenze, o unico gruppo che dà il totale")
     for k, country in counted.items():
         if k not in out:
             said(k, country, "numero delle licenze")
@@ -373,61 +458,22 @@ def certain(countries, licences, table, solver=False, links=None, caps=None, exp
         can[k] = {country}
     return out, can, notes
 
-
-def mef_links(db, years):
-    """{licence id: country} for the licences a MEF II payment is surely of, over all years."""
-    spelt = {}
-    have = sorted((y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")), reverse=True)
-    data = {year: lc.of_year(db, year, spelt) for year in have}
-    both = {year: {name: [c for c in (b7.get(name), b6.get(name)) if c] for name in {*b7, *b6}}
-            for year, (_, b7, b6) in data.items()}
-    pays = [p for year in have for p in lc.payments(db, year, spelt)]
-    links, refused = lc.payment_links(pays, [a for year in have for a in data[year][0]], both)
-    out = {}
-    for k, some in links.items():
-        sure = {x["country"] for x in some if x["grade"] == "forte"}
-        if len(sure) == 1 and k[0] in years:
-            out[k] = sure.pop()
-    notes = [f"{c['year']} {c['name']} {c['date']} {lc.money(c['value'])}: MEF n. {p['number']} dice {p['country']}, "
-             "che nei totali non ha le sue categorie: collegamento non usato"
-             for p, c in refused if c["year"] in years]
-    return out, notes
-
-
-def customs_evidence(db, years):
-    """({(year, country): what M2 says left}, {year: {licence id: exported}}) of the licences a
-    Customs contract is surely of."""
-    spelt = {}
-    have = sorted((y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")), reverse=True)
-    licences = [a for year in have for a in lc.of_year(db, year, spelt)[0]]
-    sent = lc.customs_totals(db, spelt)
-    exports = collections.defaultdict(dict)
-    for k, (degree, *_, by_year) in lc.customs(db, licences).items():
-        if degree == "forte" and k[0] in years:
-            for year, value in by_year.items():
-                if year in sent:
-                    exports[year][k] = value
-    names = set(spelt.values())
-    caps = {(year, name): sent[year][name] for year in exports for name in names}
-    return caps, dict(exports)
-
-
 def mef_numbers(db, years, licences, spelt):
-    """({(firm, number): (country, candidate licence ids)}, notes) for the numbers of the
+    """({(firm, number): (country, candidate licence ids)}, notes, {(firm, number): paid}) for the numbers of the
     applications of the years imported: each is one licence."""
     have = sorted(y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1"))
     paid = collections.defaultdict(list)
     for year in have:
-        for p in lc.payments(db, year, spelt):
+        for p in ld.payments(db, year, spelt):
             paid[p["firm"], p["number"], p["country"]].append(p)
     by_number = collections.defaultdict(dict)
     for (firm, number, country), some in paid.items():
-        net = sum(p["paid"] for p in lc.net_of_refunds(some))
+        net = sum(p["paid"] for p in ld.net_of_refunds(some))
         if net > 0:
             by_number[firm, number][country] = net
-    out, notes = {}, []
+    out, notes, money = {}, [], {}
     for (firm, number), countries in sorted(by_number.items()):
-        its = [y for y in have if lc.NEW_NUMBER.get(y, number + 1) <= number]
+        its = [y for y in have if ld.NEW_NUMBER.get(y, number + 1) <= number]
         if not its or max(its) not in years:
             continue
         year = max(its)
@@ -437,25 +483,43 @@ def mef_numbers(db, years, licences, spelt):
         (country, net), = countries.items()
         cands = [a["id"] for a in licences[year] if a["firm"] == firm and a["value"] + TOLERANCE >= net]
         out[firm, number] = country, cands
-    return out, notes
+        money[firm, number] = net
+    return out, notes, money
 
-
-def prove_years(db, years, solver, mef=True, customs=True, every_number=True):
-    """(({licence id: (country, why)}, {licence id: countries}), licences by year, notes)."""
-    proven, can, licences, notes = {}, {}, {}, []
+def customs_evidence(db, years):
+    """({(year, country): what M2 says left}, {year: {licence id: exported}}) of the licences a
+    Customs contract is surely of."""
     spelt = {}
-    links, refused = mef_links(db, years) if mef else ({}, [])
-    caps, exports = customs_evidence(db, years) if customs else ({}, {})
-    notes += refused
+    have = sorted((y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")), reverse=True)
+    licences = [a for year in have for a in ld.of_year(db, year, spelt)[0]]
+    sent = ld.customs_totals(db, spelt)
+    exports = collections.defaultdict(dict)
+    for k, by_year in ld.customs(db, licences).items():
+        if k[0] in years:
+            for year, value in by_year.items():
+                if year in sent:
+                    exports[year][k] = value
+    names = set(spelt.values())
+    caps = {(year, name): sent[year][name] for year in exports for name in names}
+    return caps, dict(exports)
+
+
+def prove_years(db, years, solver, customs=True, every_number=True):
+    """What is proved of the licences of `years`: a dict with `proven` {licence id: (country,
+    why)}, `can` {licence id: countries not ruled out}, `licences` {year: [...]}, `totals`
+    {(year, cooperation): countries}, `numbers` {licence id: (number, paid)} where only that
+    licence can be that number, `notes`, `names` {spelling: country}."""
+    spelt = {}
     years = sorted(years, reverse=True)  # the latest year names a nation
-    tables = []
+    licences, totals, tables = {}, {}, []
     for year in years:
-        licences[year], b7, b6 = lc.of_year(db, year, spelt)
+        licences[year], b7, b6 = ld.of_year(db, year, spelt)
         for table, countries, coop in (("B7", b7, False), ("B6", b6, True)):
+            totals[year, coop] = countries
             pool = [a for a in licences[year] if bool(a["programme"]) == coop]
             tables.append((year, table, countries, coop, pool))
-    numbers, said = mef_numbers(db, years, licences, spelt) if every_number else ({}, [])
-    notes += said
+    caps, exports = customs_evidence(db, years) if customs else ({}, {})
+    numbers, notes, paid = mef_numbers(db, years, licences, spelt) if every_number else ({}, [], {})
 
     def run(solve, forced, reasons, asked):
         proven, can, said = {}, {}, []
@@ -469,13 +533,15 @@ def prove_years(db, years, solver, mef=True, customs=True, every_number=True):
             said += [f"{year} {n}" for n in told]
         return proven, can, said
 
+    def place(can):
+        everything = {a["id"]: can.get(a["id"], set()) for year in years for a in licences[year]}
+        return place_numbers(numbers, everything)
+
     # A number only one licence can be fixes its country, which the totals then work with, and
     # that may leave another number with one licence: until nothing more follows.
-    forced, reasons, refused_numbers = dict(links), {}, set()
+    forced, reasons, refused = {}, {}, set()
     while numbers:
-        _, can, _ = run(False, forced, reasons, None)
-        everything = {a["id"]: can.get(a["id"], set()) for year in years for a in licences[year]}
-        taken, refused_numbers = place_numbers(numbers, everything)
+        taken, refused = place(run(False, forced, reasons, numbers)[1])
         new = {k: key for k, key in taken.items() if k not in forced}
         if not new:
             break
@@ -484,103 +550,131 @@ def prove_years(db, years, solver, mef=True, customs=True, every_number=True):
             forced[k] = country
             reasons[k] = f"MEF II n. {number}: nessun'altra licenza può esserlo, utilizzatore finale {country}"
     notes += [f"MEF n. {key[1]} ({numbers[key][0]}): nessuna licenza libera può esserlo: non usato"
-              for key in sorted(refused_numbers, key=lambda k: k[1])]
-    asked = {key: v for key, v in numbers.items() if key not in refused_numbers}
+              for key in sorted(refused, key=lambda k: k[1])]
+    asked = {key: v for key, v in numbers.items() if key not in refused}
     proven, can, said = run(solver, forced, reasons, asked)
-    return (proven, can), licences, notes + said
+    # the number of a licence is told only where no other licence can be it, and it has its country
+    taken = place_numbers(asked, {a["id"]: can.get(a["id"], set()) for y in years for a in licences[y]})[0]
+    linked = {k: (key[1], paid[key]) for k, key in taken.items()
+              if proven.get(k, ("",))[0] == numbers[key][0]}
+    names = {ld.mcp.plain(r["name"]): spelt[r["id"]]
+             for r in ld.query(db, "SELECT name, id FROM country_name") if r["id"] in spelt}
+    return {"proven": proven, "can": can, "licences": licences, "totals": totals, "numbers": linked,
+            "notes": notes + said, "names": names}
 
 
-def write(year, licences, proofs):
-    proven, can = proofs
-    path = lc.year_dir(year, ROOT) / "autorizzazioni-certe.tsv"
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f, delimiter="\t", lineterminator="\n")
-        w.writerow(["anno", "operatore", "data", "euro", "categorie", "programma", "paese", "grado", "prova",
-                    "paesi_possibili", "fonte", "pagina"])
-        for a in licences:
-            country, why = proven.get(a["id"], ("", ""))
-            left = sorted(can.get(a["id"], ()))
-            possible = "" if country else ", ".join(left) if len(left) <= lc.MAX_SHOWN else f"{len(left)} paesi"
-            w.writerow([year, a["name"], a["date"], lc.money(a["value"]), " ".join(sorted(a["cats"])),
-                        a["programme"] or "", country, "certo" if country else lc.UNKNOWN, why, possible,
-                        a["file"], a["page"]])
-    return path
+def rows_of(found, urls):
+    """One row per licence, A1's order, the latest year last."""
+    out = []
+    for year in sorted(found["licences"]):
+        for a in found["licences"][year]:
+            country, why = found["proven"].get(a["id"], ("", ""))
+            left = sorted(found["can"].get(a["id"], ()))
+            where = found["totals"][year, bool(a["programme"])].get(country)
+            number, paid = found["numbers"].get(a["id"], ("", None))
+
+            def link(file, page):
+                return f"{urls[year, file]}#page={page}"
+
+            out.append({
+                "anno": year, "operatore": a["name"], "data": a["date"], "euro": ld.money(a["value"]),
+                "categorie": " ".join(sorted(a["cats"])),
+                "materiali": " | ".join(dict.fromkeys(m for m, _ in a["materials"] if m)),
+                "programma": a["programme"] or "", "paese": country,
+                "grado": CERTAIN if country else UNKNOWN, "prova": why,
+                "paesi_possibili": "" if country else ", ".join(left) if len(left) <= MAX_SHOWN
+                else f"{len(left)} paesi",
+                "numero_mef": str(number), "pagato": "" if paid is None else ld.money(paid),
+                "url_a1": link(a["file"], a["page"]),
+                "url_b": link(where["file"], where["page"]) if where else ""})
+    return out
 
 
-def measured(path, years, proofs):
-    """The tool's rows, and what is counted of them."""
-    rows = lc.build(path, *years, proofs=proofs)
-    r = lc.build.report
-    both = [(r["alone"][k]["country"], {x["country"] for x in r["links"][k]}) for k in r["alone"] if k in r["links"]]
-    human = collections.Counter()
-    cases = ev.read_cases()
-    for case in cases:
-        if case["tipo"] == "licenza" and int(case["anno"]) in years:
-            human[ev.licence(case, rows)[0] + (", caso dubbio" if case["dubbio"] else "")] += 1
-    print("  " + ", ".join(f"{g} {sum(x['grado'] == g for x in rows)}" for g in lc.GRADES))
-    # with proofs, a MEF link that disagrees is never made: the agreement would measure nothing
-    agree = "" if proofs else (f"; totali da soli contro MEF: concordi "
-                               f"{sum(paid == {t} for t, paid in both)} su {len(both)}")
-    print(f"  determinate {sum(bool(x['paese']) for x in rows)}; ritirate {len(r['withdrawn'])}{agree}")
-    print(f"  casi umani: {dict(human)}; numeri a una licenza sbagliata: {len(ev.misplaced(cases, rows))}")
-    return rows
+def build(path, *years, solver=True, customs=True, every_number=True):
+    """(rows, what `prove_years` found) for the years asked."""
+    db = ld.sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    db.row_factory = ld.sqlite3.Row
+    have = {y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")}
+    if missing := set(years) - have:
+        raise SystemExit(f"anni non disponibili: {sorted(missing)}; ci sono {sorted(have)}")
+    ld.NEW_NUMBER.update(new_numbers(db, have))
+    found = prove_years(db, set(years), solver, customs, every_number)
+    urls = {(r["year"], r["file"]): r["url"] for r in ld.query(db, "SELECT year, file, url FROM fonte")}
+    db.close()
+    return rows_of(found, urls), found
 
 
-def compare(path, years, proofs):
-    """The tool alone, the proofs alone, the tool fed with them."""
-    proven = proofs[0]
-    print("\nstrumento attuale")
-    old = measured(path, years, None)
-    print("strumento con le prove")
-    new = measured(path, years, proofs)
-    assert [(x["anno"], x["operatore"], x["data"], x["euro"]) for x in old] == \
-        [(x["anno"], x["operatore"], x["data"], x["euro"]) for x in new]
-    pairs = list(zip(old, new))
-    print(f"\nprove da sole: certe {len(proven)}, di cui non determinate dallo strumento attuale e certe qui "
-          f"{sum(not a['paese'] and b['grado'] == 'certo' for a, b in pairs)}")
-    gained = [(a, b) for a, b in pairs if not a["paese"] and b["paese"]]
-    lost = [(a, b) for a, b in pairs if a["paese"] and not b["paese"]]
-    changed = [(a, b) for a, b in pairs if a["paese"] and b["paese"] and a["paese"] != b["paese"]]
-    print(f"con le prove: determinate in più {len(gained)} "
-          f"({sum(b['grado'] != 'certo' for _, b in gained)} oltre le certe), in meno {len(lost)}, "
-          f"paese cambiato {len(changed)}")
-    for label, some in (("persa", lost), ("cambiata", changed)):
-        for a, b in some:
-            print(f"  {label}: {a['anno']} {a['operatore']} {a['data']} {a['euro']}: "
-                  f"{a['grado']} {a['paese']} -> {b['grado']} {b['paese']}")
+def new_numbers(db, have):
+    """The first authorisation number of each year in the database, computed and stored for a
+    year that has none yet (`licence_data.first_number`)."""
+    spelt = {}
+    if not set(have) - set(ld.NEW_NUMBER):
+        return ld.NEW_NUMBER
+    data = {y: (ld.of_year(db, y, spelt)[0],) for y in sorted(have, reverse=True)}
+    pays = [p for y in sorted(have, reverse=True) for p in ld.payments(db, y, spelt)]
+    numbers = dict(ld.NEW_NUMBER)
+    for year, number in ld.add_numbers(data, pays, numbers).items():
+        print(f"{year}: primo numero di autorizzazione calcolato, {number} "
+              f"(salvato in {ld.NUMBERS.relative_to(ROOT)})")
+    ld.write_numbers(numbers)
+    return numbers
+
+
+def select(rows, names, paese=None, numero=None, materiale=None, azienda=None):
+    """The rows that meet every filter given. A country is met by any of its whole names,
+    proved or among the possible ones; material and company by a part of their text."""
+    plain = ld.mcp.plain
+    wanted = plain(names.get(plain(paese), paese)) if paese else None
+    return [r for r in rows
+            if (not paese or wanted in map(plain, [r["paese"], *r["paesi_possibili"].split(", ")]))
+            and (not numero or str(numero) == r["numero_mef"])
+            and (not materiale or plain(materiale) in plain(r["materiali"]))
+            and (not azienda or plain(azienda) in plain(r["operatore"]))]
+
+
+def show(chosen, every):
+    print(f"\n{len(chosen)} licenze scelte: {sum(r['grado'] == CERTAIN for r in chosen)} certe")
+    ordered = sorted(chosen, key=lambda r: r["grado"] != CERTAIN)
+    for r in ordered if every else ordered[:MAX_PRINTED]:
+        print(f"\n--- {r['operatore']} · {r['data']} · {r['grado']} {r['paese']}")
+        for key, value in r.items():
+            if value and key not in ("operatore", "data", "grado", "paese"):
+                print(f"{key}: {value}")
+    if len(ordered) > MAX_PRINTED and not every:
+        print(f"\n... stampate {MAX_PRINTED} di {len(ordered)}: --tutte per le altre")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("year", type=int, nargs="+")
-    ap.add_argument("--senza-risolutore", action="store_true")
-    ap.add_argument("--senza-mef", action="store_true", help="solo i totali")
-    ap.add_argument("--senza-dogane", action="store_true")
-    ap.add_argument("--senza-numeri", action="store_true")
-    ap.add_argument("--confronto", action="store_true")
+    ap.add_argument("--paese")
+    ap.add_argument("--numero", type=int, help="numero di autorizzazione (MEF)")
+    ap.add_argument("--materiale")
+    ap.add_argument("--azienda")
+    ap.add_argument("--tutte", action="store_true", help="stampa tutte le licenze scelte")
+    for flag in ("--senza-risolutore", "--senza-dogane", "--senza-numeri"):
+        ap.add_argument(flag, action="store_true")
     args = ap.parse_args()
-    path = ROOT / "site" / "armtrace.sqlite"
-    db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
-    db.row_factory = sqlite3.Row
-    years = {y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")}
-    if missing := set(args.year) - years:
-        raise SystemExit(f"anni non disponibili: {sorted(missing)}; ci sono {sorted(years)}")
-    asked = set(args.year)
-    proofs, licences, notes = prove_years(db, asked, not args.senza_risolutore, not args.senza_mef,
-                                            not args.senza_dogane,
-                                            not args.senza_numeri)
-    db.close()
-    unused = [n for n in notes if n.startswith("MEF n.")]
-    print(*(n for n in notes if n not in unused), sep="\n")
+    rows, found = build(DB, *args.year, solver=not args.senza_risolutore, customs=not args.senza_dogane,
+                        every_number=not args.senza_numeri)
+    unused = [n for n in found["notes"] if n.startswith("MEF n.")]
+    print(*(n for n in found["notes"] if n not in unused), sep="\n")
+    for year in sorted(set(args.year)):
+        path = ld.year_dir(year, ROOT) / "autorizzazioni-certe.tsv"
+        mine = [r for r in rows if r["anno"] == year]
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, rows[0], delimiter="\t", lineterminator="\n")
+            w.writeheader()
+            w.writerows(mine)
+        print(f"{path}: certe {sum(r['grado'] == CERTAIN for r in mine)} su {len(mine)}, "
+              f"con numero MEF {sum(bool(r['numero_mef']) for r in mine)}")
     if unused:
-        path_ = ROOT / "Out" / str(max(asked)) / "autorizzazioni-certe-scartati.txt"
-        path_.write_text("\n".join(unused) + "\n", encoding="utf-8")
-        print(f"{len(unused)} numeri MEF non usati: {path_}")
-    for year in sorted(asked):
-        n = sum(a["id"] in proofs[0] for a in licences[year])
-        print(f"{write(year, licences[year], proofs)}: certe {n} su {len(licences[year])}")
-    if args.confronto:
-        compare(path, sorted(asked), proofs)
+        path = ld.year_dir(max(args.year), ROOT) / "autorizzazioni-certe-scartati.txt"
+        path.write_text("\n".join(unused) + "\n", encoding="utf-8")
+        print(f"{len(unused)} numeri MEF non usati: {path}")
+    asked = {k: getattr(args, k) for k in ("paese", "numero", "materiale", "azienda")}
+    if any(asked.values()):
+        show(select(rows, found["names"], **asked), args.tutte)
 
 
 if __name__ == "__main__":

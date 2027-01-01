@@ -49,7 +49,6 @@ site/
 # A human-compiled register of companies (the maintainer's), used to check the
 # extraction of Difesa A5/2: never committed.
 In/aziende.txt
-# One-off analysis (tools/licence_countries.py): deduced, not extracted; regenerable.
-Out/*/autorizzazioni-paese.tsv
+# Licence reconstruction (tools/licence_proofs.py): deduced, not extracted; regenerable.
 Out/*/autorizzazioni-certe.tsv
 Out/*/autorizzazioni-certe-scartati.txt

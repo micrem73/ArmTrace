@@ -1222,3 +1222,17 @@ payment imported takes nothing. The first numbers (`number_of`) still read each 
 - **Every MEF number is one licence** (maintainer): of the same company and of that year's
   numbers, worth at least what was paid, going to its end user. 100 of 1997 numbers of the
   imported years fit no A1 licence: listed, not forced. Not yet measured on the data.
+
+## 2027-01-01 — Licences: the solver alone, certain associations only
+
+- **Asked** (maintainer: "io toglierei lo strumento lasciando solo il risolutore. servono
+  associazioni certe, quelle ipotetiche servono a poco"): `tools/licence_countries.py` and its
+  tests removed (in git up to 591e4cb); its readers are `tools/licence_data.py`. The skill, `make
+  eval-licences` and the degree hook follow the solver. Degrees: `certo`, `non determinato`.
+- **No link by equal amounts**: a payment may be an instalment of a larger licence (maintainer).
+  MEF enters only through "every number is one licence, going to its end user"; a licence gets a
+  number where no other licence can be that number. Earlier entries' counts rested on the amount
+  links and no longer hold.
+- **Taken from the old tool**: a group of at most four licences that alone makes what a country
+  still lacks is a proof. Exports and quantities are no longer shown: which Customs rows are a
+  licence's is not proved (the `forte` Customs links still bound M2).

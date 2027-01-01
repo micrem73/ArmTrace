@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Measure tools/licence_countries.py against licences reconstructed by people.
+"""Measure tools/licence_proofs.py against licences reconstructed by people.
 
-    python3 tools/eval_licences.py     # needs site/armtrace.sqlite; about a minute per year
+    python3 tools/eval_licences.py     # needs site/armtrace.sqlite; many minutes
+    python3 tools/eval_licences.py --senza-risolutore   # a few minutes, no CP-SAT
 
 Cases: tests/evals/licences-human.tsv. Only the years the database holds are measured; the
 rest are counted and wait for their import. A case marked `dubbio` is shown apart, never
@@ -15,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-import licence_countries as lc  # noqa: E402
+import licence_data as ld  # noqa: E402
+import licence_proofs as lp  # noqa: E402
 
 CASES = ROOT / "tests" / "evals" / "licences-human.tsv"
 DB = ROOT / "site" / "armtrace.sqlite"
@@ -35,7 +37,7 @@ def same_licence(case, row):
             and row["data"] == case["data"] and row["euro"] == case["euro"])
 
 
-def licence(case, rows):
+def licence(case, rows, names):
     """How the tool's row compares with what people say of the same licence."""
     found = [r for r in rows if same_licence(case, r)]
     if len(found) != 1:
@@ -44,7 +46,7 @@ def licence(case, rows):
     said = f"{r['grado']} {r['paese']} {r['numero_mef']}".strip()
     if not r["paese"]:
         return "non determinato", said
-    if lc.name_of(r["paese"]) not in {lc.name_of(c) for c in case["paese"].split(",")}:
+    if ld.mcp.plain(r["paese"]) not in {ld.mcp.plain(names.get(ld.mcp.plain(c), c)) for c in case["paese"].split(",")}:
         return "discorde", said
     same = set(r["numero_mef"].split()) == set(case["numero"].split())
     return ("concorde" if same else "concorde sul paese"), said
@@ -64,15 +66,15 @@ def misplaced(cases, rows):
 
 def in_database(case, db):
     """Whether the payment or customs passage people quote is in the year's tables."""
-    year, value = int(case["anno"]), lc.cents(float(case["euro"]))
+    year, value = int(case["anno"]), ld.cents(float(case["euro"]))
     company = f"%{case['ditta']}%"
     if case["tipo"] == "pagamento":
         rows = db.execute(
             "SELECT p.totale FROM mef_ii p JOIN mef_ii h ON h.year = p.year AND h.row_ord = p.riga_autorizzazione "
             "JOIN company c ON c.id = h.id_ditta "
             "WHERE p.year = ? AND c.name LIKE ? AND h.numero_autorizzazione = ?", (year, company, case["numero"]))
-        return any(lc.cents(v) == value for (v,) in rows)
-    rows = [lc.cents(v) for (v,) in db.execute(
+        return any(ld.cents(v) == value for (v,) in rows)
+    rows = [ld.cents(v) for (v,) in db.execute(
         "SELECT m.stato_avanzamento_annuale_euro FROM dog_a1c2_m m JOIN company c ON c.id = m.id_ditta "
         "WHERE m.year = ? AND c.name LIKE ?", (year, company))]
     return value in rows or value == sum(rows)  # one line, or the year's total
@@ -80,9 +82,9 @@ def in_database(case, db):
 
 def main():
     cases = read_cases()
-    db = lc.sqlite3.connect(f"{DB.as_uri()}?mode=ro", uri=True)
+    db = ld.sqlite3.connect(f"{DB.as_uri()}?mode=ro", uri=True)
     years = {y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")}
-    rows = lc.build(DB, *years)
+    rows, found = lp.build(DB, *years, solver="--senza-risolutore" not in sys.argv[1:])
     counts = collections.Counter()
     for case in cases:
         if case["tipo"] != "licenza":
@@ -91,7 +93,7 @@ def main():
         if int(case["anno"]) not in years:
             counts["anno non importato"] += 1
             continue
-        result, said = licence(case, rows)
+        result, said = licence(case, rows, found["names"])
         counts[f"{result}, caso dubbio" if case["dubbio"] else result] += 1
         print(f"{result}: {what} | strumento: {said or '-'}" + (f" | dubbio: {case['dubbio']}" if case["dubbio"] else ""))
     print("\nlicenze:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))

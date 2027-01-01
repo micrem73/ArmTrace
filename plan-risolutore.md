@@ -1,7 +1,8 @@
 # Ricostruzione delle licenze con un risolutore a vincoli (CP-SAT)
 
 Proposta del 2027-01-01. **Costruiti in parte** lo stesso giorno: `tools/licence_proofs.py`
-(soli totali B6/B7, grado «certo»), percorso a sé. Esiti e ciò che non si è potuto fare:
+(grado «certo» o niente). Lo strumento a regole qui descritto è stato **tolto** (maintainer:
+«servono associazioni certe»). Esiti e ciò che non si è potuto fare:
 `DECISIONS.md`, «2027-01-01 — Licences: what the totals prove». Il 2023 è rimandato.
 
 ## Problema

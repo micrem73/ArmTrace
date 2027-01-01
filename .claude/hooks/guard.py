@@ -29,8 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 NOT_COMPUTED = "Importi che nessuna query ha restituito: "
 SEND_BACKS = 3  # times an answer goes back for such amounts, before the person is told instead
-ANALYSIS_RUN = re.compile(r"python3? +\S*licence_countries\.py((?: +\d{4}\b)+)")
-DEGREE = re.compile(r"\b(fort[ei]|probabil|debol|non determinat)")
+ANALYSIS_RUN = re.compile(r"python3? +\S*licence_proofs\.py((?: +\d{4}\b)+)")
+DEGREE = re.compile(r"\b(cert[oaie]\b|non determinat)")
 # words of a company's name that do not tell it from the others
 GENERIC = {"italia", "italy", "italiana", "fabbrica", "industrie", "industries", "systems", "sistemi",
            "aviation", "defence", "group", "societa", "officine", "meccaniche", "lavorazioni"}
@@ -212,7 +212,7 @@ def degree_said(event):
     if not years or DEGREE.search(text):
         return 0
     for year in sorted(years):
-        path = ROOT / "Out" / year / "autorizzazioni-paese.tsv"
+        path = ROOT / "Out" / year / "autorizzazioni-certe.tsv"
         if not path.exists():
             continue
         with open(path, encoding="utf-8", newline="") as f:
@@ -224,7 +224,7 @@ def degree_said(event):
                 words = set(re.findall(r"[a-z]{5,}", plain(row["operatore"]))) - GENERIC
                 if named(text, country) and any(named(text, w) for w in words):
                     print(f"{row['operatore']} in {row['paese']} è una deduzione, non un dato stampato: "
-                          "di' il grado (forte, probabile, debole, non determinato) e la prova.",
+                          "di' il grado (certo, non determinato) e la prova.",
                           file=sys.stderr)
                     return 2
     return 0
@@ -242,8 +242,8 @@ def server_checks():
 
 
 def licence_checks():
-    test = "tests/test_licence_countries.py"
-    return checks("the licence analysis", ["tools/licence_countries.py", test], test)
+    test = "tests/test_licence_proofs.py"
+    return checks("the licence analysis", ["tools/licence_proofs.py", "tools/licence_data.py", test], test)
 
 
 def checks(what, watched, test):
