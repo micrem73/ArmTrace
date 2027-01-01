@@ -51,3 +51,5 @@ site/
 In/aziende.txt
 # One-off analysis (tools/licence_countries.py): deduced, not extracted; regenerable.
 Out/*/autorizzazioni-paese.tsv
+Out/*/autorizzazioni-certe.tsv
+Out/*/autorizzazioni-certe-scartati.txt

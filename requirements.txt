@@ -22,5 +22,8 @@ pandas>=2.0
 # mcp_server/ only: the protocol's own SDK. The import pipeline does not use it.
 mcp>=2.3,<3
 
+# tools/licence_proofs.py only: the constraint solver (--senza-risolutore runs without it).
+ortools>=9.10
+
 # Development only: lint for `make check` and the edit hook (ruff.toml).
 ruff>=0.17

@@ -1,7 +1,8 @@
 # Ricostruzione delle licenze con un risolutore a vincoli (CP-SAT)
 
-Proposta del 2027-01-01. **Non costruita**: `ortools` non è installato, e aggiungere la
-dipendenza richiede il sì del maintainer.
+Proposta del 2027-01-01. **Costruiti in parte** lo stesso giorno: `tools/licence_proofs.py`
+(soli totali B6/B7, grado «certo»), percorso a sé. Esiti e ciò che non si è potuto fare:
+`DECISIONS.md`, «2027-01-01 — Licences: what the totals prove». Il 2023 è rimandato.
 
 ## Problema
 
@@ -41,9 +42,10 @@ Rigidi: una soluzione che li viola non esiste. Indizi: pesano, ma non bastano pe
 | Primo numero di autorizzazione di ogni anno | indizio | soglia calcolata, non stampata |
 | Importo pagato uguale al valore della licenza | indizio | a volte è una coincidenza |
 | Testo e importo tra M e A1 (`collega`) | indizio | |
-| Paese della licenza = destinazione doganale = utilizzatore MEF | indizio | non provato che coincidano |
+| Paese della licenza = utilizzatore MEF | rigido | deciso dal maintainer, 2027-01-01; il collegamento licenza-pagamento resta per importo |
+| Paese della licenza = destinazione doganale | indizio | non provato che coincidano |
 
-L'ultima riga è la più delicata: M2 vincola il paese **delle righe doganali**. Il passaggio al
+L'ultima riga resta delicata: M2 vincola il paese **delle righe doganali**. Il passaggio al
 paese della licenza è un'ipotesi, e va tenuta come indizio.
 
 Non usato: il "numero di operazioni" di M2 conta operazioni, non righe di M. L'utilizzo per

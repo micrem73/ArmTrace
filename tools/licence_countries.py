@@ -48,7 +48,7 @@ import armtrace_mcp as mcp  # noqa: E402  `grade`, as `collega` links Customs ro
 from lib.layout import year_dir  # noqa: E402
 
 UNKNOWN = "non determinato"
-GRADES = ("forte", "probabile", "debole", UNKNOWN)  # strongest first
+GRADES = ("certo", "forte", "probabile", "debole", UNKNOWN)  # strongest first; certo only with proofs
 MAX_GROUP = 4     # licences of a country still searched: beyond, the groups are too many
 MAX_SHOWN = 5     # possible countries listed by name
 MAX_PRINTED = 20  # chosen licences printed in full
@@ -189,11 +189,12 @@ def chance(index, total, n, items, held, seed):
     return hits / TRIALS
 
 
-def solve(countries, licences, fixed, seed=""):
+def solve(countries, licences, fixed, seed="", can=None):
     """(found {licence id: country, grade, why}, open {country: licences and value left}).
     `fixed` {licence id: (country, grade)} is taken as known. A country is solved only
     where one group makes its totals; what one country takes, the others lose, until
-    nothing changes."""
+    nothing changes. `can` {licence id: countries not proven impossible} narrows the candidates."""
+    can = can or {}
     known = {k: {"country": c, "grade": g, "why": ""} for k, (c, g) in fixed.items()}
     found, searched = {}, set()
     changed = True
@@ -205,7 +206,8 @@ def solve(countries, licences, fixed, seed=""):
             left = country["n"] - len(mine)
             if not 0 < left <= MAX_GROUP or total <= 1 or name in searched:
                 continue
-            fits = [c for c in licences if c["items"] <= country["items"] and c["value"] <= total + 1]
+            fits = [c for c in licences if c["items"] <= country["items"] and c["value"] <= total + 1
+                    and name in can.get(c["id"], (name,))]
             index = Subsets([c for c in fits if c["id"] not in known])
             held = frozenset().union(*(c["items"] for c in mine))
             got = solutions(index, total, left, country["items"], held, 2)
@@ -261,11 +263,16 @@ def net_of_refunds(paid):
     return [q for q in left if q["paid"] > 0]
 
 
-def payment_links(payments, licences, countries):
+def payment_links(payments, licences, countries, can=None):
     """(links {licence id: [link]}, refused payments).
     `countries` {year: {name: [its totals]}}. A payment equal to one licence of the company,
     and one only, links it, be it one year's amount or the sum of several; a part payment only
     where one licence alone can have received it."""
+    can = can or {}
+
+    def allows(c, name):
+        return name in can.get(c["id"], (name,))
+
     def fits(c, name):
         return any(c["items"] <= x["items"] for x in countries[c["year"]].get(name, ()))
 
@@ -284,7 +291,7 @@ def payment_links(payments, licences, countries):
                                  "years": tuple(p["year"] for p in paid),
                                  "refunded": any(p.get("refunded") for p in paid)})
     exact = {key: {c["id"]: (c, p) for p in many if p["paid"] > 0 for c in by_firm[key[0]]
-                   if c["value"] == p["paid"] and could(c, key[1], p["year"])}
+                   if c["value"] == p["paid"] and could(c, key[1], p["year"]) and allows(c, key[2])}
              for key, many in amounts.items()}
     claims = collections.defaultdict(list)  # licence: the numbers that paid its whole value
     for (_, number, _), found in exact.items():
@@ -337,7 +344,7 @@ def payment_links(payments, licences, countries):
             continue
         since = first_date(p["number"])
         cands = [c for c in by_firm[p["firm"]]
-                 if c["id"] not in whole and c["value"] >= p["paid"] and fits(c, p["country"])
+                 if c["id"] not in whole and c["value"] >= p["paid"] and fits(c, p["country"]) and allows(c, p["country"])
                  and could(c, p["number"], p["year"]) and p["number"] >= NEW_NUMBER[c["year"]]
                  and (since is None or days(c["date"]) >= days(since) - SLACK)]
         if len(cands) == 1:
@@ -544,7 +551,7 @@ def hold_to_the_totals(rows, b7, b6):
     withdrawn = []
     for countries, pool in ((b7, [r for r in rows if not r["programma"]]),
                             (b6, [r for r in rows if r["programma"]])):
-        for keep in (("forte",), ()):
+        for keep in (("certo", "forte"), ("certo",)):
             for name in over(pool, countries):
                 for r in pool:
                     if r["paese"] == name and r["grado"] not in keep:
@@ -603,9 +610,12 @@ def of_year(db, year, spelt):
     return licences, b7, b6
 
 
-def build(path, *years):
+def build(path, *years, proofs=None):
     """One row per licence of the years asked, in A1's order. Every year of the database
-    takes part: payments and exports are matched across them."""
+    takes part: payments and exports are matched across them.
+    `proofs` (what tools/licence_proofs.py proved): ({licence id: (country, why)},
+    {licence id: countries not ruled out}). A country ruled out is no candidate anywhere."""
+    proven, can = proofs or ({}, {})
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     have = sorted((y for (y,) in db.execute("SELECT DISTINCT year FROM mae_a1")), reverse=True)
@@ -622,7 +632,7 @@ def build(path, *years):
         for year, number in added.items():
             print(f"{year}: primo numero di autorizzazione calcolato, {number} "
                   f"(salvato in {NUMBERS.relative_to(ROOT)})")
-    links, refused = payment_links(pays, licences, both)
+    links, refused = payment_links(pays, licences, both, can)
     exported = customs(db, licences)
     asked = {mcp.plain(r["name"]): spelt[r["id"]]
              for r in query(db, "SELECT name, id FROM country_name") if r["id"] in spelt}
@@ -634,7 +644,7 @@ def build(path, *years):
     every = []  # M2 is held against the licences of all years: an export is of any of them
     for year in sorted(have):
         mine = report_ if year in years else {k: type(v)() for k, v in report_.items()}
-        every += rows_of(year, data[year], links, exported, url, pays, mine)
+        every += rows_of(year, data[year], links, exported, url, pays, mine, proven, can)
         if year in years:
             report_["licences"] += data[year][0]
             report_["links"].update((a["id"], links[a["id"]]) for a in data[year][0] if a["id"] in links)
@@ -647,7 +657,7 @@ def build(path, *years):
     return out
 
 
-def rows_of(year, data, links, exported, url, pays, report_):
+def rows_of(year, data, links, exported, url, pays, report_, proven, can):
     licences, b7, b6 = data
     plain = [a for a in licences if not a["programme"]]
     coop = [a for a in licences if a["programme"]]
@@ -663,18 +673,19 @@ def rows_of(year, data, links, exported, url, pays, report_):
             sure = {x["country"] for x in links.get(a["id"], ()) if x["grade"] == "forte"}
             if len(sure) == 1 and sure <= set(countries):
                 fixed[a["id"]] = (sure.pop(), "forte")
-        only = {}
+        only = {a["id"]: {"country": proven[a["id"]][0], "grade": "certo", "why": proven[a["id"]][1]}
+                for a in pool if a["id"] in proven}
         if table == "B6":
             for a in pool:  # one country alone has this programme and category
-                can = [n for n, c in countries.items() if a["items"] <= c["items"]]
-                if len(can) == 1:
-                    only[a["id"]] = {"country": can[0], "grade": "forte",
-                                     "why": f"solo {can[0]} ha questo programma e categoria in B6"}
+                alone = [n for n, c in countries.items() if a["items"] <= c["items"]]
+                if len(alone) == 1 and a["id"] not in only:
+                    only[a["id"]] = {"country": alone[0], "grade": "forte",
+                                     "why": f"solo {alone[0]} ha questo programma e categoria in B6"}
         first, _ = solve(countries, pool, {k: (v["country"], v["grade"]) for k, v in only.items()},
-                         f"{year}/{table}")
+                         f"{year}/{table}", can)
         then, left = solve(countries, pool,
                            {**fixed, **{k: (v["country"], v["grade"]) for k, v in only.items()}},
-                           f"{year}/{table}")
+                           f"{year}/{table}", can)
         report_["alone"].update({**first, **only})
         by_total.update({**then, **first, **only})
         remaining[table] = left
@@ -689,18 +700,19 @@ def rows_of(year, data, links, exported, url, pays, report_):
             country = said.pop()
             grades = [x["grade"] for x in paid] + ([total["grade"]] if total else [])
             grade = min(grades, key=GRADES.index)
-            if total and paid:
+            if total and paid and grade != "certo":
                 grade = "forte"  # two witnesses that share nothing
             why = "; ".join([*([total["why"]] if total else []), *(x["why"] for x in paid)])
         else:
             if said:
                 why = "prove in contraddizione: " + "; ".join(
                     [*([total["why"]] if total else []), *(x["why"] for x in paid)])
-            can = [n for n, c in sorted(remaining[table].items())
-                   if c["n"] > 0 and a["items"] <= c["items"] and a["value"] <= c["value"] + 1]
-            possible = ", ".join(can) if len(can) <= MAX_SHOWN else f"{len(can)} paesi"
-            if len(can) > MAX_SHOWN:
-                report_["unlisted"].append(can)
+            open_ = [n for n, c in sorted(remaining[table].items()) if c["n"] > 0
+                     and a["items"] <= c["items"] and a["value"] <= c["value"] + 1
+                     and n in can.get(a["id"], (n,))]
+            possible = ", ".join(open_) if len(open_) <= MAX_SHOWN else f"{len(open_)} paesi"
+            if len(open_) > MAX_SHOWN:
+                report_["unlisted"].append(open_)
         where = (b6 if a["programme"] else b7).get(country)
         dog = exported.get(a["id"])
         pay = paid[0] if paid else None
@@ -737,6 +749,8 @@ def report(rows):
     r = build.report
     for g in GRADES:
         mine = [x for x in rows if x["grado"] == g]
+        if g == "certo" and not mine:
+            continue
         print(f"{g}: {len(mine)} licenze, {money(sum(cents(float(x['euro'])) for x in mine))} euro")
     both = [(r["alone"][k]["country"], {x["country"] for x in r["links"][k]})
             for k in r["alone"] if k in r["links"]]

@@ -1174,3 +1174,51 @@ MEF II's negative rows were already summed. Across years a refund now takes back
 earlier payments of the same company, number and country (`net_of_refunds`): all given back,
 the number links nothing; a part, what is left is a part payment. A refund with no earlier
 payment imported takes nothing. The first numbers (`number_of`) still read each year alone.
+
+## 2027-01-01 — Licences: what the totals prove
+
+- **Asked** (maintainer): implement `plan-risolutore.md`, 2023 left out for now; the solver as a
+  path of its own, not part of `licence_countries.py`; test the hypothesis that proving first
+  leaves the tool less to guess. `ortools` added (asking to build the plan taken as the yes).
+- **`tools/licence_proofs.py`** → `Out/<year>/autorizzazioni-certe.tsv` (not in git): `certo` or
+  nothing, from B6 and B7 alone. Bounds (a country's number and sum of licences rule a licence
+  out) and the numbers of all countries on both; CP-SAT, one licence at a time, on B6 only.
+- **The plan's single model is not solvable here**: on B7 (about 2200 licences, 90 countries) no
+  solution in 200 s, with counts and sums or counts and categories. So no `probabile` from
+  best solutions, and steps 3 (MEF numbers) and 4 (Customs with M2), which enlarge the model,
+  are not built.
+- **One rigid constraint was wrong**: two 2024 licences of no value carry a category B6 does not
+  print for their country. Those are held to one of the categories, and their proof says so.
+- **Measured**, 2024 and 2025: 278 certain. The tool alone determines 1062 licences; given the
+  proofs (a proven country, and the countries ruled out) 1193: 137 more (127 certain, 10 that
+  follow), 6 fewer (withdrawn by the per-country check: Indonesia, Uzbekistan), none changes
+  country. Totals alone against MEF: 40 of 42. The 78 of 79 with proofs is
+  not a measure: the proofs filter the MEF links that would disagree. Human cases unchanged (no
+  imported year has an undoubted one).
+- **End user and destination** (asked by the maintainer): licences whose destination the B6/B7
+  totals alone fix (bounds and unique groups), against MEF II payments of the same company and
+  exact amount, unfiltered: 55 agree, 0 disagree. Two part payments disagree (TEKNE 2024
+  Moldavia/Qatar, WASS 2025 Cile/Germania), their link itself uncertain. MEF's end user stays
+  a hint, not a rigid constraint.
+- **Cost**: CP-SAT leaves 165 B6 licences open at its time limit (a deterministic one, so two
+  runs agree) and takes many minutes; `--senza-risolutore` takes seconds and proves 203.
+- `licence_countries.py` takes the proofs through an optional argument; without it its rows are
+  the same, checked byte for byte.
+- **Open**: whether the tool is fed the proofs by default (maintainer).
+- **Changed** (maintainer, 2027-01-01, after that cross-check): destination and end user
+  coincide, a rigid constraint. `licence_proofs.py` holds each `forte`-linked licence to its
+  MEF country (full amount, one licence, number of its own year; part payments left out, as the
+  link itself is a guess). A link the totals cannot hold is printed and not used.
+- **With it**, 2024 and 2025: 917 certain (278 without), the fed tool determines 1215 (1193
+  without, 1062 alone): 157 more, 4 fewer. Most of the new `certo` are links the tool already
+  graded `forte`. Refused: 15 exact payments whose country lacks the licence's categories, and
+  all 7 links to Ukraine 2024 (B7: 7 licences for 222,107,976.60; linked: 20,798,000.00). The
+  totals catch a wrong link only where they clash: a `certo` that rests on MEF is only as sure
+  as the amount match.
+- **Customs' constraints** (maintainer: "metti i vincoli dello strumento nel risolutore"): a
+  country takes no more exports in a year than M2 prints, over `forte` Customs links, Customs'
+  destination taken as the licence's. The tool's rules on payments already decide which MEF
+  links are `forte`. Not yet measured on the data.
+- **Every MEF number is one licence** (maintainer): of the same company and of that year's
+  numbers, worth at least what was paid, going to its end user. 100 of 1997 numbers of the
+  imported years fit no A1 licence: listed, not forced. Not yet measured on the data.
