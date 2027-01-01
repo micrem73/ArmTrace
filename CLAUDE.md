@@ -73,13 +73,13 @@ ArmTrace makes Italian arms export data queryable for journalists, activists and
 5. Stop and ask for a review: show the validation report next to the original pages.
 7. Only then add further editions for subsequent years (decreasing, till 2016). 
 
-## Where the work stands (2026-12-31)
+## Where the work stands (2027-01-01)
 
 Decisions and their reasons are in `DECISIONS.md`; measurements live beside the code; history is in git.
 
 - 2025: verified clean, 156 tables (150 at tag `2025-clean`, plus the six MEF relation exhibits `MEF/REL/*`, 2026-10-18).
 - 2024: verified clean, 159 tables, MEF relation exhibits included (2026-10-18).
-- 2023: verified clean (2026-10-19), 159 tables in three volumes, all PASS. The scanned Difesa annexes (no text layer) are declared in `editions/y2023.py`; SQL extraction needs OCR for them.
+- 2023: verified clean (2026-10-19), 159 tables in three volumes, all PASS. The scanned Difesa annexes (no text layer) are declared in `editions/y2023.py` and read by OCR (`Out/ocr/2023/`).
 - 2022: verified clean (2026-10-20), 162 tables, all PASS. Scanned Difesa annexes declared in `editions/y2022.py` (OCR needed); MAE N1-P2 read back from a shifted font (`pageio.decipher`).
 - 2021: verified (2026-10-24), 162 tables, all PASS. Volume I in two tomi (V1 tomo I, V2 tomo II, V3 volume II); tomo II reprints tomo I's MAE section, kept from tomo I, the copies in the trash; the uncaptioned exports-by-area table (tomo I p40) declared as MAE/T7 and the scanned Difesa annexes (OCR needed) in `editions/y2021.py`.
 - Glyph recovery (garbled MAE fonts, 2020–2025): built. SQL extraction reads MAE text through `lib/glyphs.py` (`page_text`, `decode_spans`). A new edition: run `tools/build_glyphmap.py` and commit the map; an outline it cannot name stays undecoded and goes to a person (`lib/data/glyph-decisions.tsv`).
@@ -89,7 +89,7 @@ Decisions and their reasons are in `DECISIONS.md`; measurements live beside the 
   - 2016 and 2018 indices: ministry rows lack page numbers, so the index is rejected.
   - `MEF/II` key collision in 2020 vol. II: in 2024 it was a false Dogane `TAB.` match (`MALTAB.M.A.`), fixed; 2020 not yet re-run.
 - To settle when new reports give clues (maintainer, 2026-12-31): `CONGO` in MEF EE1 p239, GG1 p414, II1 p599 of 2024 (authorisation 61282, LEONARDO) has no country id: the print does not say which Congo. Check each newly imported year for 61282 or the same operation.
-- SQL: **2025 and 2024 are in the database** and on the published explorer (2026-12-31). 2024: 159 tables, all judged done; print discrepancies in `lib/data/known.tsv` and `mcp_server/descrizioni.tsv`; two scanned Dogane pages read by OCR (`lib/ocr.py`, `Out/ocr/`). Minor, open: MAE N1 2024 licence 56169's `JSF` is stored on its IM row only. Next year to import: 2023 (its scanned Difesa annexes need OCR).
+- SQL: **2025 and 2024 are in the database** and on the published explorer (2026-12-31). 2024: 159 tables, all judged done; print discrepancies in `lib/data/known.tsv` and `mcp_server/descrizioni.tsv`; two scanned Dogane pages read by OCR (`lib/ocr.py`, `Out/ocr/`). Minor, open: MAE N1 2024 licence 56169's `JSF` is stored on its IM row only. **2023 is in the database** too (2027-01-01, DECISIONS.md), not yet on the published explorer. Next year to import: 2022.
 - SQL extraction (Phase 3 of `plan.md`) started on 2025 only (2026-10-19): catalogue 2024+2025 from the sources, one SQL table per printed table code. Pilot extracted (MAE/A1, MAE/A2, MAE/T2, MEF/EE, MEF/II, DIFESA/4, DOG/A1C2/M, DOG/A1C2/M1): every printed total and subtotal matches, 11 within 2 cents of rounding; A2 agrees with A1 operator by operator. Review stop B passed, committed. To do, in order:
   1. Two-level headers (a label over several columns): T10, T11, T13, T20, T23, Difesa 3B. Done (2026-10-24, DECISIONS.md): read, checked, importer PASS on all six.
   2. MAE summary tables printed without a ruled grid: B4, D, G1, G2, I, F1. Done (2026-10-24, DECISIONS.md): read, checked, no FAIL, columns agreed, importer PASS on all six.

@@ -1174,3 +1174,30 @@ MEF II's negative rows were already summed. Across years a refund now takes back
 earlier payments of the same company, number and country (`net_of_refunds`): all given back,
 the number links nothing; a part, what is left is a part payment. A refund with no earlier
 payment imported takes nothing. The first numbers (`number_of`) still read each year alone.
+
+## 2027-01-01 — 2023 in the database
+
+159 tables, every one judged PASS by `table-importer`; 574 cross-table checks pass. The split
+of 2023 was already verified and was used as it stood.
+
+- **Header variants stay in `editions/y2023.py`** (maintainer): `COLUMN_LABELS`,
+  `COLUMN_AGAINST`, `TOTALS`, `READERS`, `HALVES`. 2025 is not re-processed for them.
+  T5 accepts `Valore in mln €`; T6 has no `pos` column and prints millions (maintainer).
+- **Scanned Difesa annexes are read by OCR** (`lib/ocr.py`: `read_grid` for ruled pages,
+  `read_text` for the register lists), the text kept in `Out/ocr/2023/`, misreads corrected
+  from the page images in `lib/data/ocr-fixes.tsv`.
+- **3A of 2023 prints the request number and the country, and no company** (maintainer): two
+  columns of its own (`istanza`, `paese` with its id), `societa` empty, `DATA` is the release
+  date. `tools/build_site.py` adds an edition's own columns to the merged table, NULL in the
+  other years; any other difference between years still refuses the build.
+- **Cells cut by the print are kept as printed** (3A rows 26 and 58).
+- **Companies** (maintainer): different register numbers mean distinct companies, but a company
+  cancelled and registered again keeps one id (Rebel 00715/00902, MED 00804/00915, Metalba
+  00689/01047). FIR Elettromeccanica and L.M.A Lavorazione stay apart from their near names;
+  so do MTV from Microtecnica, Sirti Digital from Sirti, Avio from GE Avio, Oto Melara from
+  the consortium. Selenia = Selenia 2000, a probable error of the print: Selenia closed in 1990.
+- **Print errors** recorded in `lib/data/known.tsv`: one unit in T12 p45 and T13 p48 Numero
+  totals; T13's categories of 2020 add up to MATERIALI, not to TOTALE.
+- **T6's legend** starts just past the verified cut: the reader takes it as the table's note;
+  the split PDF does not carry it.
+- `tools/companies.py --same` silently ignored a name printed only in another year: fixed.

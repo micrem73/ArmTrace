@@ -65,7 +65,7 @@ NUMBER_RE = re.compile(r"""
     (?P<neg>[-−–—])?\s*
     (?P<paren>\()?\s*
     (?P<int>\d{1,3}(?:[.\u00a0 ]\d{3})*|\d+)
-    (?P<frac>[.,]\d{1,4})?
+    (?P<frac>[.,]\d{1,4}|,\d{5,6})?
     \s*(?P<paren2>\))?
     (?P<pct>\s*%)?
     (?P<cur>\s*(?:€|EUR|euro))?

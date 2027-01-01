@@ -22,3 +22,9 @@ MAE/N1	total p1006 spedizioni_nr	23.819	PRINT	the rows give 23818 (temporary exp
 DIFESA/A2C6/3A	printed 'TOTALE AUTORIZZATO NEL 2024 (COMPRESE PROROGHE DI AUTORIZZ. RILASCIATE NEGLI ANNI PRECEDENTI)'	824.493.730,00 €	PRINT	the sum of rows 47-137 only: leaves out rows 1, 6, 7, dated 2024 (40 million)
 DIFESA/A2C6/3A	printed "TOTALE INCASSATO DALL'INDUSTRIA NEL 2024"	2.901.997,26 €	PRINT	the sum of rows 47-137 only: leaves out rows 1, 6, 7, dated 2024
 DIFESA/A2C6/3B	data p61 incasso_quadriennio row 227	866.546,90 €	PRINT	0,00 in each year; the printed four-year total leaves it out
+MAE/T12	total p45 numero_parti (2022)	368.433.463	PRINT	one unit under the rows
+MAE/T13	total p48 numero 2023 ()	377.098.413	PRINT	one unit under the rows
+MAE/T13	total p48 numero 2022 ()	368.433.463	PRINT	one unit under the rows
+MAE/T13	total p48 numero 2022 (tot.)	368.433.463	PRINT	one unit under the type totals
+MAE/T13	total p48 valore_euro 2020 ()	3.927.988.408,50	PRINT	the categories of 2020 add up to MATERIALI alone
+MAE/T13	total p48 numero 2020 ()	296.561.756	PRINT	the categories of 2020 add up to MATERIALI alone

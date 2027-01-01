@@ -26,6 +26,7 @@ give a byte-identical database: fixed order, no timestamps, VACUUM. Decided
 2026-10-19 (DECISIONS.md).
 """
 import argparse
+import importlib
 import hashlib
 import re
 import shutil
@@ -104,6 +105,17 @@ def order_by(cols):
     return ", ".join(f'"{c}"' for c in (keys or cols))
 
 
+def edition_columns(table):
+    """The columns some edition adds to a table (`EXTRA_COLUMNS`, editions/)."""
+    out = set()
+    for path in sorted(Path(__file__).resolve().parent.parent.glob("editions/y*.py")):
+        edition = importlib.import_module(f"editions.{path.stem}")
+        for key, extra in getattr(edition, "EXTRA_COLUMNS", {}).items():
+            if extract.sql_name(key) == table:
+                out |= {column[0] for column in extra}
+    return out
+
+
 def copy_rows(dst, year, path):
     dst.execute("ATTACH DATABASE ? AS src", (f"file:{path}?mode=ro",))
     try:
@@ -115,6 +127,13 @@ def copy_rows(dst, year, path):
                     "SELECT sql FROM src.sqlite_master WHERE type='table' AND name=?",
                     (table,)).fetchone()
                 dst.execute(sql)
+            elif have != cols and set(have) ^ set(cols) <= edition_columns(table):
+                # One edition prints columns the others do not: NULL there.
+                for col in cols:
+                    if col not in have:
+                        (kind,) = [r[2] for r in dst.execute(f'PRAGMA src.table_info("{table}")')
+                                   if r[1] == col]
+                        dst.execute(f'ALTER TABLE "{table}" ADD COLUMN "{col}" {kind}')
             elif have != cols:
                 # A column renamed or added in another year needs a migration
                 # in the extractor (DECISIONS.md 2026-10-19), not a guess here.

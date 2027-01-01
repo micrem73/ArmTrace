@@ -35,3 +35,63 @@ def declared_tables(report):
         return []
     return [{"authority": a, "article": art, "code": c, "start": s, "end": e}
             for a, art, c, s, e in _DIFESA_SCANNED]
+
+
+# Header words only this edition prints (maintainer, 2027-01-01), added to the
+# agreed labels of `lib/data/columns.tsv` for 2023 alone.
+_VAR = "Var. Y/Y-1|Var. Y/Y-2|Var. Y/Y-3"
+COLUMN_LABELS = {
+    ("MAE/T1", "variaz_valore"): _VAR,
+    ("MAE/T1", "variaz_numero"): _VAR,
+    ("MAE/T2", "voce"): "Valori",
+    ("MAE/T2", "valore"): "Y-8|Y-7|Y-6|Y-5",
+    ("MAE/T4", "fascia"): "Fasce di valori",
+    ("MAE/T13", "ripartizione"): "Tipologia",
+    ("MAE/T13", "voce"): "ML",
+    ("MAE/T23", "ripartizione"): "Tipologia",
+    ("MAE/T23", "voce"): "Military List",
+    ("MAE/T9", "valore_mio_euro"): "milioni di €",
+    ("MAE/T9", "numero_licenze"): "autorizzazioni",
+    ("MAE/T21", "valore"): "Valore in €",
+}
+# T5's value block, named in mln: its total line and N. licenze's.
+COLUMN_AGAINST = {("MAE/T5", "misura"): {"Valore in mln €": "Valore in mln €",
+                                         "N. licenze": "N. licenze"}}
+# T21 prints its years side by side here, not one block per year.
+READERS = {"MAE/T21": "read_year_pairs"}
+# F1 prints one record's amount half a line over its item (p791).
+HALVES = ("MAE/F1",)
+# The scanned 3B (OCR reads the grid only): its header's labels, and what is
+# boxed under the grid on p938, both read on the page images.
+# 3A prints the request and the country, and no company (maintainer, 2027-01-01):
+# two columns of its own; `DATA` is the release date.
+EXTRA_COLUMNS = {"DIFESA/A2C6/3A": [
+    # (column, type, labels, column it follows, column it is of)
+    ("istanza", "code", "ISTANZA n.", "n", None),
+    ("paese", "text", "PAESE", "data_rilascio_aut", None),
+    ("id_nazione", "country", "", None, "paese")]}
+SCAN_COLUMNS = {"DIFESA/A2C6/3A": [
+    "n", "istanza", "data_rilascio_aut", "paese", "volume_autorizzato",
+    "scadenza_autorizz", "incassi", "note"]}
+SCAN_LABELS = {"DIFESA/A2C6/3A": [
+    "N.", "ISTANZA n.", "DATA", "PAESE", "Volume autorizzato", "Scadenza Autorizz.",
+    "Incassi dal 01/01/23 al 31/12/2023", "NOTE"],
+    "DIFESA/A2C6/3B": [
+    "N° ORD.", "Istanza n.", "Importo autorizzato", "2020", "2021", "2022", "2023",
+    "Incasso Totale del quadriennio (2020-2024)",
+    "Residuo eventuale da incassare (diff. tra autorizzato ed incassato)"]}
+SCAN_TOTALS = {("DIFESA/A2C6/3B", 938): [
+    "Totale", "", "", "15.193.716,79 €", "4.916.990,09 €", "19.804.651,00 €",
+    "45.080.735,57 €", "84.996.093,45 €", ""]}
+SCAN_SUMMARY = {("DIFESA/A2C6/3A", 932): [
+    ("TOTALE AUTORIZZATO NEL 2023", "680.821.692,88 €"),
+    ("TOTALE INCASSATO DALL'INDUSTRIA NEL 2023", "8.768.674,39 €")],
+    ("DIFESA/A2C6/3B", 938): [
+    ("INCASSI 2023 DI OPERAZIONI AUTORIZZATE 2023", "8.768.674,39 €"),
+    ("INCASSI 2023 DI OPERAZIONI AUTORIZZATE ANNI PRECEDENTI", "36.312.061,18 €")]}
+TOTALS = (("MAE/T15", "^Totali per anno$", "sum rows"),
+          ("MAE/T1", r"^TOTALE EXP \+ IMP$", "sum rows"),
+          # T23's types after the materials print no rows of their own; its
+          # grand total adds up the four type totals.
+          ("MAE/T23", "^(TECNOLOGIE|SERVIZI|RICAMBI)$", "-"),
+          ("MAE/T23", "^TOTALE$", "sum over total"))

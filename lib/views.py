@@ -42,7 +42,7 @@ def split(result):
 def from_db(db, key, year, spec=None):
     """(facts, figures, summary) of a table as `ExtractTables.py` stored it:
     what `render` needs to rebuild the printed table from the database alone."""
-    spec = spec or extract.specs()[key]
+    spec = spec or extract.specs(year)[key]
     name = extract.sql_name(key)
     by_col = {c.key: c for c in spec.printed}
     order, year_of = [], {}
@@ -148,7 +148,8 @@ def _figure_checks(row, scope, spec, everything=(), above=(), recent=()):
     rule = next((expr for rx, expr in spec.totals if rx.search(label)), None)
     # A summary rule (`sum <col>`) is for a figure printed outside the grid: a
     # total row of the grid is checked by its column sums (MAE O2, B1).
-    if rule is not None and row["kind"] == "total" and re.fullmatch(r"sum \w+", rule):
+    # `sum rows` is all the rows, past the totals between (2023 T1, T15).
+    if rule is not None and row["kind"] == "total" and re.fullmatch(r"sum (?!rows$)\w+", rule):
         rule = None
     if rule is not None:
         return _line_checks(row, rule.split(), everything, above)
@@ -172,7 +173,10 @@ def _figure_checks(row, scope, spec, everything=(), above=(), recent=()):
         against = row["order"][at].against or {}
         blocks = {}
         for r in scope:
-            blocks.setdefault(r["cells"][at], []).append(r)
+            # A category's own total row (2023 T13 `MATERIALI | tot.`) is a
+            # row of the breakdown by type, not of the categories.
+            own = next((c for c in r["cells"] if c in ("tot.", "totale")), None)
+            blocks.setdefault(own or r["cells"][at], []).append(r)
         # A total named as a block's target adds up that block alone (MAE T5
         # `In Mio EUR` under the In Mio EUR rows; the % blocks have none).
         label = next((c for i, c in enumerate(row["cells"]) if c and i != at), "")
@@ -240,6 +244,8 @@ def _line_checks(row, rule, facts, above):
             scope = facts
         elif rule == ["sum", "lines", "above"]:
             scope = above
+        elif rule == ["sum", "over", "total"]:
+            scope = [r for r in above if r["kind"] == "total"]
         elif rule == ["sum", "over", "subtotal"]:
             scope = [r for r in above if r["kind"] == "subtotal"]
         else:
@@ -339,7 +345,7 @@ def render(facts, figures, summary, spec):
             named = extract.SUBTOTAL_TAIL.match(row["cells"][0] or "") \
                 if row["kind"] == "subtotal" and carry else None
             if named:
-                mine = [r for r in within if any(r["cells"][i] == named.group(1) for i in carry)]
+                mine = [r for r in within if any(extract.same_name(r["cells"][i], named.group(1)) for i in carry)]
                 within = mine or within
             label = next((c for c in row["cells"] if c), "")
             rule = next((expr for rx, expr in spec.totals if rx.search(label)), None)
