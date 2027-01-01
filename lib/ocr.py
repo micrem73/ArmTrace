@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from lib import rules
+
 DPI, PSM, LANG = 400, 6, "ita"
 DATA = Path(__file__).parent / "data"
 
@@ -62,7 +64,7 @@ def _upright(pdf, page):
         turn = re.search(r"Rotate: (\d+)", osd)
         sure = re.search(r"Orientation confidence: ([\d.]+)", osd)
         # Half a turn on a doubtful guess is a wrong one (2023 p932, 0.8).
-        doubtful = turn and turn.group(1) == "180" and sure and float(sure.group(1)) < 2
+        doubtful = rules.on("ocr_doubtful_half_turn") and turn and turn.group(1) == "180" and sure and float(sure.group(1)) < 2
         if turn and int(turn.group(1)) and not doubtful:
             image = image.rotate(-int(turn.group(1)), expand=True)
     return image
@@ -281,9 +283,11 @@ def rows(year, volume, page, kinds, root="."):
                 last = y
             value = " ".join(t for line in lines for _x, t in sorted(line))
             if kind in ("amount", "number"):
-                value = value.replace(" ", "").replace("€", " €").strip()
+                value = value.replace(" ", "")
+                if rules.on("ocr_euro_sign"):
+                    value = value.replace("€", " €").strip()
             key = (n + 1, len(joined), value)
-            if key not in fixes and kind == "amount":
+            if key not in fixes and kind == "amount" and rules.on("ocr_euro_sign"):
                 # The euro sign read as another mark (`0,00#`, a `4`).
                 value = re.sub(r"^(-?\d[\d.]*,\d\d)\s?(?:[^\d\s€]{1,3}|4)$", r"\1 €", value)
             joined.append(fixes.get(key, value))
@@ -341,6 +345,7 @@ def main(year, volume, *pages):
     read = {"--grid": read_grid, "--text": read_text}
     how = next((read[p] for p in pages if p in read), read_page)
     pages = [p for p in pages if p not in read]
+    rules.use(year)
     version = subprocess.run(["tesseract", "--version"], capture_output=True, text=True,
                              check=True).stdout.split()[1]
     where = Path("Out", "ocr", year, f"tess{version}-{LANG}-psm{PSM}-{DPI}dpi")

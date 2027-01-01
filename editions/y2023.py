@@ -17,6 +17,18 @@ annexes are declared below by page range, read off the scans (decided
 # Three volumes in one run: the folios run on across all three (INDICE, vol. I p3).
 VOLUME = "all"
 
+# Reading rules this edition's layout asks for (lib/rules.py): each is off for
+# every other year. A year that prints the same may name it too.
+RULES = (
+    "join_split_words", "loose_full_stops", "space_under_glyph", "one_word_line_is_prose",
+    "long_decimals", "group_name_spaces", "bare_year_labels", "year_left_of_header",
+    "header_without_top_rule", "closed_grid", "value_centred_between_lines",
+    "wrapped_category", "year_beside_first_row", "total_label_in_first_column",
+    "two_columns_per_year", "unnumbered_ranking", "legend_outside_cut", "sections_in_boxes",
+    "total_of_all_rows", "category_total_rows", "ocr_record_over_pages",
+    "ocr_doubtful_half_turn", "ocr_euro_sign", "mln_unit",
+)
+
 # (authority, article, code, first pdf page, last pdf page). The article is the
 # one each annex prints (3A-3C: "art. 2 comma 6 L. 185/90"), filed as in 2025:
 # Annesso 2 is the Registro Nazionale delle Imprese (art. 5), Annesso 4 cites none.

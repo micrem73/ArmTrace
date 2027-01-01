@@ -1201,3 +1201,12 @@ of 2023 was already verified and was used as it stood.
 - **T6's legend** starts just past the verified cut: the reader takes it as the table's note;
   the split PDF does not carry it.
 - `tools/companies.py --same` silently ignored a name printed only in another year: fixed.
+
+## 2027-01-01 — An import's reading rules belong to its edition
+
+Maintainer: do not change the common code for a year and do not run the regression; changes go
+in `editions/`; report only the exceptional cases that force a general change. The reading rules
+written for 2023 are switches now (`lib/rules.py`), off for every year and switched on by
+`RULES` in `editions/y2023.py`. Their code stays in `lib/`. The 2023 dump is the same byte for
+byte. Still common to every year: the hook itself, `tools/companies.py --same`, and
+`tools/build_site.py` merging an edition's own columns.

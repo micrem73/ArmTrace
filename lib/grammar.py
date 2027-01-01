@@ -51,6 +51,8 @@ import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 
+from lib import rules
+
 # --------------------------------------------------------------------------
 # printed value shapes
 # --------------------------------------------------------------------------
@@ -65,12 +67,20 @@ NUMBER_RE = re.compile(r"""
     (?P<neg>[-−–—])?\s*
     (?P<paren>\()?\s*
     (?P<int>\d{1,3}(?:[.\u00a0 ]\d{3})*|\d+)
-    (?P<frac>[.,]\d{1,4}|,\d{5,6})?
+    (?P<frac>[.,]\d{1,4})?
     \s*(?P<paren2>\))?
     (?P<pct>\s*%)?
     (?P<cur>\s*(?:€|EUR|euro))?
     \s*$
 """, re.VERBOSE)
+# Five or six decimals, where an edition prints them (rule `long_decimals`).
+_LONG_NUMBER_RE = re.compile(NUMBER_RE.pattern.replace(r"[.,]\d{1,4})", r"[.,]\d{1,4}|,\d{5,6})"),
+                             NUMBER_RE.flags)
+
+
+def number_re():
+    return _LONG_NUMBER_RE if rules.on("long_decimals") else NUMBER_RE
+
 
 CURRENCY_RE = re.compile(r"^\s*(?:€|EUR|euro)\s*", re.IGNORECASE)
 # The currency is printed on *either* side depending on the ministry: MEF
@@ -127,9 +137,9 @@ def value_shape(text):
     raw = SIGN_FIRST_RE.sub(r"\2 \1", raw)
     leading = bool(CURRENCY_RE.match(raw))
     bare = CURRENCY_RE.sub("", TRAILING_CURRENCY_RE.sub("", raw)).strip()
-    if TOTAL_RE.search(raw) and not NUMBER_RE.match(bare):
+    if TOTAL_RE.search(raw) and not number_re().match(bare):
         return SHAPE_TOTAL_LABEL
-    if leading and NUMBER_RE.match(bare):
+    if leading and number_re().match(bare):
         return SHAPE_CURRENCY
     if DATE_RE.match(raw):
         return SHAPE_DATE
@@ -137,7 +147,7 @@ def value_shape(text):
         return SHAPE_YEAR
     if CODE_RE.match(raw):
         return SHAPE_CODE
-    if NUMBER_RE.match(raw):
+    if number_re().match(raw):
         return SHAPE_PERCENT if raw.rstrip().endswith("%") else SHAPE_NUMBER
     return SHAPE_TEXT
 
@@ -160,7 +170,7 @@ def parse_number(text):
     if raw == "" or raw in DASHES:
         return None
     bare = CURRENCY_RE.sub("", TRAILING_CURRENCY_RE.sub("", raw)).strip()
-    m = NUMBER_RE.match(bare)
+    m = number_re().match(bare)
     if not m:
         return None
     intpart = m.group("int")

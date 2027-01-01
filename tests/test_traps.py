@@ -693,6 +693,8 @@ def test_digits_of_a_word_over_a_wall_stay_when_the_cell_beyond_prints_its_own()
 
 def test_a_figure_with_five_decimals_and_no_thousands_point_is_a_number():
     from decimal import Decimal
-    from lib import grammar
+    from lib import grammar, rules
+    assert grammar.parse_number("22897,83326") is None
+    rules.use("2023")
     assert grammar.parse_number("22897,83326") == Decimal("22897.83326")  # 2023 MAE N1 p866
     assert grammar.parse_number("1.234") == Decimal("1234")

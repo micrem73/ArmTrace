@@ -66,6 +66,8 @@ import math
 import re
 from collections import Counter, defaultdict
 
+from lib import rules
+
 
 # --------------------------------------------------------------------------
 # tolerances
@@ -962,7 +964,8 @@ def lines_of(page, frame=None, foreign_dirs=()):
             # A space lying wholly under the glyph before it takes no room: the
             # padding of a justified total line runs into the next number
             # (2023 MAE O2 `304.599.312,38`).
-            if prev and glyph[0].isspace() and not prev[0].isspace() and glyph[2] <= prev[2]:
+            if (rules.on("space_under_glyph") and prev and glyph[0].isspace()
+                    and not prev[0].isspace() and glyph[2] <= prev[2]):
                 continue
             if current:
                 gap = glyph[1] - current[-1][2]
@@ -1102,7 +1105,8 @@ def _cut_at_walls(band, columns):
             tail = None
         # A line of one word, the figure after a space: prose running on past
         # its column (2023 F1 `... (MODELLO: MODEL 83`).
-        if len(band) == 1 and tail and text[:tail.start()].endswith(" "):
+        if (rules.on("one_word_line_is_prose") and len(band) == 1 and tail
+                and text[:tail.start()].endswith(" ")):
             tail = None
         if wall is not None and tail:
             width = (w.u1 - w.u0) / len(w.text)

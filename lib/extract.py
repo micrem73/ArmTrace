@@ -44,7 +44,7 @@ from pathlib import Path
 
 from lib import geometry as geo
 from lib import grammar as gra
-from lib import glyphs, ocr, source
+from lib import glyphs, ocr, rules, source
 
 DATA = Path(__file__).parent / "data"
 TOL = geo.RULE_TOL
@@ -344,6 +344,8 @@ def _edition_specs(out, year):
 
 def same_name(a, b):
     """Two printings of one group's name: spaces apart only (2023 MEF BB1)."""
+    if not rules.on("group_name_spaces"):
+        return a == b
     return "".join((a or "").split()) == "".join((b or "").split())
 
 
@@ -407,19 +409,22 @@ def page_words(page, frame=None):
             once.append(w)
     # One word written in two pieces that touch, no space at the seam (2023
     # T141 `MBDA ITAL` + `IA S.p.A.`): one word.
-    once.sort(key=lambda w: (round(w.v0), w.u0))
+    if rules.on("join_split_words"):
+        once.sort(key=lambda w: (round(w.v0), w.u0))
     joined = []
-    for w in once:
+    for w in once if rules.on("join_split_words") else ():
         head = joined[-1] if joined else None
         if (head and abs(w.v0 - head.v0) < 0.2 and abs(w.u0 - head.u1) < 0.2
                 and (head.text[-1:].isalpha() or head.text[-1:] == ".") and w.text[:1].isalpha()):
             head.text, head.u1 = head.text + w.text, w.u1
         else:
             joined.append(w)
-    once = joined
+    if rules.on("join_split_words"):
+        once = joined
     # Full stops written apart but touching the word they end are its own
     # (2023 MAE T142 `AVIO S.p.A` + `..`).
-    for stop in [w for w in once if w.text.strip() and not w.text.strip(" .")]:
+    for stop in [w for w in once if rules.on("loose_full_stops")
+                 and w.text.strip() and not w.text.strip(" .")]:
         head = next((w for w in once if w is not stop and abs(w.v0 - stop.v0) < 1
                      and abs(stop.u0 - w.u1) < 0.3 and not w.text[-1:].isspace()), None)
         if head:
@@ -782,7 +787,7 @@ class Reader:
                            and cell["u0"] < w.umid < cell["u1"] and w.text.strip()
                            and w.text.strip() in cell["text"].split()), key=lambda w: w.u0)
             text = cell["text"].split()
-            if (len(text) < 2 or len(mine) != len(text)
+            if (not rules.on("bare_year_labels") or len(text) < 2 or len(mine) != len(text)
                     or [w.text.strip() for w in mine] != text
                     or not all(re.fullmatch(r"(19|20)\d\d", t) for t in text)):
                 out.append(cell)
@@ -890,6 +895,7 @@ class Reader:
             # Or boxed left of the header, beside its block's first row
             # (2023 T12 `2023`): the column is where those years stand.
             years = [w for w in words if w.vmid > header["v1"] and w.u1 <= lo + TOL
+                     and rules.on("year_left_of_header")
                      and YEAR_HEADING.fullmatch(w.text.strip())]
             left = min((w.u0 for w in years), default=lo + 1) - 1
             return [{"text": "", "u0": left, "u1": lo, "bold": False}] + cells
@@ -922,7 +928,7 @@ class Reader:
         pairs = list(zip(levels, levels[1:]))
         # No rule over the header (2023 MEF/REL/KK1): the line right above the
         # first rule, its box as tall as that line.
-        if levels:
+        if levels and rules.on("header_without_top_rule"):
             above = geo.row_bands([w for w in words if w.vmid < levels[0][0] and w.text.strip()])
             if above:
                 pairs.append(((min(w.v0 for w in above[-1]) - 1, 0, 0), levels[0]))
@@ -999,7 +1005,7 @@ class Reader:
         self.result.labels = self.result.labels or [c.labels[0] if c.labels else "" for c in order]
         for row in rows:
             above = self.result.rows[-1] if self.result.rows else None
-            if above and not row[0] and any(row):
+            if above and rules.on("ocr_record_over_pages") and not row[0] and any(row):
                 # A record going on from the page before (Difesa 4).
                 above["cells"] = [" ".join(t for t in pair if t)
                                   for pair in zip(above["cells"], row)]
@@ -1102,7 +1108,7 @@ class Reader:
         # A grid closed under its rows (2023 T19): every wall ends on one
         # floor, rows below the header's own between. What follows is prose.
         end = max(b for _u, _a, b in mine) if mine else 0
-        if len(mine) >= 2 and all(end - b <= TOL for _u, _a, b in mine) \
+        if rules.on("closed_grid") and len(mine) >= 2 and all(end - b <= TOL for _u, _a, b in mine) \
                 and any(abs(f - end) <= TOL for f in floors) \
                 and sum(v_top + TOL < f < end - TOL for f in floors) >= 3:
             spanning = [b for _u, _a, b in mine]
@@ -1536,11 +1542,12 @@ class Reader:
                             put(box[run[0]], c, " ".join(rows[k][c] for k in run))
                             for k in run[1:]:
                                 put(box[k], c, "")
-                if len(valued) < 2 or lines == [valued[0]] or apart:
+                centred = rules.on("value_centred_between_lines")
+                if len(valued) < 2 or lines == [valued[0] if centred else 0] or apart:
                     continue
                 # The box's first record, whose line may stand under a value
                 # centred between two (2023 N1 53776).
-                first = box[valued[0]]
+                first = box[valued[0] if centred else 0]
                 texts = [rows[k][i] for k in lines]
                 for k in lines:
                     put(box[k], i, "")
@@ -1591,7 +1598,7 @@ class Reader:
                 # prints its code.
                 told = next((i for i, c in enumerate(self.order or [])
                              if c.key == "descrizione_categoria_materiali"), None)
-                if told and mine == {told} and told - 1 in taken:
+                if rules.on("wrapped_category") and told and mine == {told} and told - 1 in taken:
                     above.extend(band)
                     continue
                 level = _on_line(band, above)
@@ -1741,7 +1748,8 @@ class Reader:
                         or (getattr(self, "heading", "") if not any(col.labels) else "")
                     # A year named beside its block's first row alone (2023
                     # T22): the rows under it are that year's too.
-                    if not any(col.labels) and YEAR_HEADING.fullmatch(row[i]):
+                    if rules.on("year_beside_first_row") and not any(col.labels) \
+                            and YEAR_HEADING.fullmatch(row[i]):
                         self.heading = row[i]
         if not any(row):
             return
@@ -1948,6 +1956,7 @@ class Refused(Exception):
 def read_table(year, key, spec=None, root=".", pages=None):
     """`pages` (SourcePage list) instead of the table index: the tests read
     the sources directly, since `Out/` is not in git."""
+    rules.use(year)
     spec = spec or specs(year)[key]
     pages = list(pages if pages is not None else source.table_pages(year, key, root))
     own = _edition(year, "READERS", {}).get(key)
@@ -1964,7 +1973,8 @@ def read_table(year, key, spec=None, root=".", pages=None):
         reader.read_page(sp)
     summaries_under(reader.result, spec)
     boxed_total(reader.result, spec)
-    label_beside(reader.result)
+    if rules.on("total_label_in_first_column"):
+        label_beside(reader.result)
     if key in _edition(year, "HALVES", ()):
         join_halves(reader.result)
     stacked_up(reader.result, getattr(reader, "stacked", None))
@@ -2025,7 +2035,8 @@ def read_transposed(year, key, spec, pages):
         cells = header["cells"]
         labels = [gra.normalise_text(c["text"]) for c in cells]
         overs = [gra.normalise_text(c.get("over", "")) for c in cells]
-        if all(fold(x, year) in [fold(a, year) for a in anno.labels] for x in overs):
+        if rules.on("two_columns_per_year") \
+                and all(fold(x, year) in [fold(a, year) for a in anno.labels] for x in overs):
             rows = _year_pairs_down(sp, words, header, overs, labels, measures, result)
             result.pages["header"] = result.pages.get("header", 0) + 1
             result.labels, result.columns = overs[::2], spec.printed
@@ -2180,9 +2191,9 @@ def read_year_cells(year, key, spec, pages):
         step = min(b - a for a, b in zip(mids, mids[1:]))
         left = mids[0] - step / 2
         # A ranking may print no position numbers at all (2023 T6).
-        numbered = any(min(b, key=lambda w: w.u0).text.strip().isdigit()
+        numbered = not rules.on("unnumbered_ranking") or any(min(b, key=lambda w: w.u0).text.strip().isdigit()
                        for b in bands[head + 1:])
-        if sp.clip:
+        if sp.clip and rules.on("legend_outside_cut"):
             # A legend the cut left just outside it is the table's all the same.
             _, whole = page_words(source.SourcePage(sp.doc, sp.pdf_page, sp.printed_page), frame)
             for band in geo.row_bands([w for w in whole if w.text.strip()]):
@@ -2212,7 +2223,7 @@ def read_year_cells(year, key, spec, pages):
                         and min(range(len(mids)), key=lambda k: abs(mids[k] - (w.u0 + w.u1) / 2)) == j]
                 part = {}
                 for t in mine:
-                    kind = (unit if t in SCALES else rank if rank and RANK.fullmatch(t)
+                    kind = (unit if t in SCALES and (t != "mln" or rules.on("mln_unit")) else rank if rank and RANK.fullmatch(t)
                             else value if gra.parse_number(t) is not None else None)
                     if kind is None or kind.key in part:
                         result.issues.append((sp.pdf_page, "outside", f"{label} {t!r}"))
@@ -2450,7 +2461,8 @@ def read_stacked(year, key, spec, pages):
             # With no title, the header starts at the rule over it: what is above
             # is the caption (2023 T1 `Tabella 1 / Valore autorizzazioni ...`).
             top = bands[title][0].vmid if title is not None else \
-                max((v for v in across if v < v_head), default=-float("inf"))
+                max((v for v in across if v < v_head and rules.on("sections_in_boxes")),
+                    default=-float("inf"))
             floor = min((v for v in across if v > v_head), default=None)
             if floor is None:
                 raise Refused(f"p{sp.pdf_page}: header with no rule under it")
@@ -2504,7 +2516,7 @@ def read_stacked(year, key, spec, pages):
                 box = (max([x for x in across if x <= v], default=-float("inf")),
                        min([x for x in across if x > v], default=float("inf")))
                 mine = [r for r in records if box[0] <= sum(r["v"]) / len(r["v"]) < box[1]]
-                if not mine and SECTION.fullmatch(t):
+                if not mine and rules.on("sections_in_boxes") and SECTION.fullmatch(t):
                     # A section named in a box of its own (2023 T1).
                     headings.append((v, t))
                     continue

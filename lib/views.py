@@ -24,6 +24,7 @@ from decimal import Decimal
 
 from lib import extract
 from lib import grammar as gra
+from lib import rules
 
 
 # The rows a table prints that are not facts: a group's subtotal, the total, and
@@ -42,6 +43,7 @@ def split(result):
 def from_db(db, key, year, spec=None):
     """(facts, figures, summary) of a table as `ExtractTables.py` stored it:
     what `render` needs to rebuild the printed table from the database alone."""
+    rules.use(year)
     spec = spec or extract.specs(year)[key]
     name = extract.sql_name(key)
     by_col = {c.key: c for c in spec.printed}
@@ -149,7 +151,8 @@ def _figure_checks(row, scope, spec, everything=(), above=(), recent=()):
     # A summary rule (`sum <col>`) is for a figure printed outside the grid: a
     # total row of the grid is checked by its column sums (MAE O2, B1).
     # `sum rows` is all the rows, past the totals between (2023 T1, T15).
-    if rule is not None and row["kind"] == "total" and re.fullmatch(r"sum (?!rows$)\w+", rule):
+    if rule is not None and row["kind"] == "total" and re.fullmatch(r"sum (?!rows$)\w+" if rules.on("total_of_all_rows")
+                                   else r"sum \w+", rule):
         rule = None
     if rule is not None:
         return _line_checks(row, rule.split(), everything, above)
@@ -175,7 +178,8 @@ def _figure_checks(row, scope, spec, everything=(), above=(), recent=()):
         for r in scope:
             # A category's own total row (2023 T13 `MATERIALI | tot.`) is a
             # row of the breakdown by type, not of the categories.
-            own = next((c for c in r["cells"] if c in ("tot.", "totale")), None)
+            own = next((c for c in r["cells"] if c in ("tot.", "totale")), None) \
+                if rules.on("category_total_rows") else None
             blocks.setdefault(own or r["cells"][at], []).append(r)
         # A total named as a block's target adds up that block alone (MAE T5
         # `In Mio EUR` under the In Mio EUR rows; the % blocks have none).
