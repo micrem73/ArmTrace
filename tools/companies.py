@@ -169,6 +169,9 @@ def decide(given, counts, names, listed, together):
             groups.setdefault(companies.fold(printed), {})[printed] = counts[printed]
     if together:
         groups = {"": {p: n for g in groups.values() for p, n in g.items()}}
+        # A company named from another year gives its id to this year's names.
+        known = {n: names[n] for n in given if n in names and n not in counts}
+        groups[""] |= dict.fromkeys(known, 0)
     for group in groups.values():
         ids = {names[p][0] for p in group if p in names}
         if len(ids) > 1:
@@ -176,7 +179,8 @@ def decide(given, counts, names, listed, together):
         cid = ids.pop() if ids else max(listed, default=0) + 1
         listed.setdefault(cid, companies.name_of(group))
         for printed in group:
-            names[printed] = (cid, how)
+            if group[printed]:
+                names[printed] = (cid, how)
 
 
 def main(argv=None):

@@ -137,3 +137,16 @@ def test_a_list_of_companies_is_split_where_the_print_separates_them():
     assert C.split_list("LEONARDO (inquadrata nell’ambito del consorzio IAMCO (International "
                         "Aerospace Management Company) per le necessità della flotta.") == [
         "LEONARDO"]
+
+
+def test_same_joins_a_name_printed_only_in_another_year():
+    """`--same` with a company already known, not printed this year: the new
+    spelling takes its id instead of silently getting one of its own."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import companies as tool
+    names, listed = {"BRETON": (306, "spelling")}, {306: "BRETON"}
+    tool.decide(["BRETON SPA", "BRETON"], {"BRETON SPA": 1}, names, listed, True)
+    assert names["BRETON SPA"][0] == 306 and listed == {306: "BRETON"}
+    assert names["BRETON"] == (306, "spelling")

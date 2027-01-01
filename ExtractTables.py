@@ -344,7 +344,7 @@ def figures(year, key, result):
                 value, problem = None, None
             # A summary line's label printed in a value column (`di cui:` under N2's
             # total) is the label, not a misread figure.
-            label = any(rx.search(raw) for rx, _ in extract.specs()[key].totals) \
+            label = any(rx.search(raw) for rx, _ in extract.specs(year)[key].totals) \
                 if r["kind"] == "line" else False
             if problem and col.sum and not extract.TOTAL_LEAD.match(raw) \
                     and not extract.SUBTOTAL_TAIL.match(raw) and not label:
@@ -567,7 +567,7 @@ def main(argv=None):
                         "in table index order (the dump is the one a full run writes)")
     args = parser.parse_args(argv)
     year = args.year
-    specs = extract.specs()
+    specs = extract.specs(year)
     order = source.table_keys(year)
     out_dir = args.out or layout.year_dir(year)
     out_dir.mkdir(parents=True, exist_ok=True)

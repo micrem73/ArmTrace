@@ -59,6 +59,7 @@ ArmTrace makes Italian arms export data queryable for journalists, activists and
 - Every part of every source page ends up in exactly one place: a table file, a table's cut-out part, or the trash. Never in two, never in none. The page check enforces it at the end of every extraction.
 - Escalation is by kind of failure, not by count (`tools/recheck.py`). The checker states the kind of every FAIL/UNSURE: a **convention** question (what counts as part of a table, where it is filed, where it ends) goes to the human at once; a **code** defect is fixed, and goes to the human if it still fails after 2 fixes; a **checker** doubt gets a second, independent checker, and goes to the human if the two disagree. Tables that had passed and change after a fix are re-checked and listed for the human before the commit. Items for the human are in `Out/<year>/HUMAN-REVIEW.md` and on `review.html`. Never drop or silently correct a value. Never invent one.
 - Layout differences between editions live in a per-edition code. A new edition should share mostly of the codebase, plus specific code needed for that year. The engine is `lib/engine.py`; an edition is `editions/y<year>.py` (`VOLUME`, plus only the functions `engine.OVERRIDES` lists). A fix that holds for every year goes in the engine, and the golden tests of the verified years say whether it broke one.
+- **A year's fixes stay in its edition** (maintainer, 2027-01-01): do not change the common code for an import and do not run the regression. A reading rule is a switch (`lib/rules.py`), named in `RULES` of `editions/y<year>.py`. Report only the exceptional cases that force a general change.
 - **Editions are allowed** (maintainer, 2026-12-31): the goal is every year imported in reasonable time, not one universal code. A fix only one year needs may be confined to `editions/y<year>.py`, so other years cannot change. SQL extraction has no per-year hook yet: add it with the first such fix.
 - The run is reproducible: same input and configuration give the same PDF files.
 
@@ -73,13 +74,13 @@ ArmTrace makes Italian arms export data queryable for journalists, activists and
 5. Stop and ask for a review: show the validation report next to the original pages.
 7. Only then add further editions for subsequent years (decreasing, till 2016). 
 
-## Where the work stands (2026-12-31)
+## Where the work stands (2027-01-01)
 
 Decisions and their reasons are in `DECISIONS.md`; measurements live beside the code; history is in git.
 
 - 2025: verified clean, 156 tables (150 at tag `2025-clean`, plus the six MEF relation exhibits `MEF/REL/*`, 2026-10-18).
 - 2024: verified clean, 159 tables, MEF relation exhibits included (2026-10-18).
-- 2023: verified clean (2026-10-19), 159 tables in three volumes, all PASS. The scanned Difesa annexes (no text layer) are declared in `editions/y2023.py`; SQL extraction needs OCR for them.
+- 2023: verified clean (2026-10-19), 159 tables in three volumes, all PASS. The scanned Difesa annexes (no text layer) are declared in `editions/y2023.py` and read by OCR (`Out/ocr/2023/`).
 - 2022: verified clean (2026-10-20), 162 tables, all PASS. Scanned Difesa annexes declared in `editions/y2022.py` (OCR needed); MAE N1-P2 read back from a shifted font (`pageio.decipher`).
 - 2021: verified (2026-10-24), 162 tables, all PASS. Volume I in two tomi (V1 tomo I, V2 tomo II, V3 volume II); tomo II reprints tomo I's MAE section, kept from tomo I, the copies in the trash; the uncaptioned exports-by-area table (tomo I p40) declared as MAE/T7 and the scanned Difesa annexes (OCR needed) in `editions/y2021.py`.
 - Glyph recovery (garbled MAE fonts, 2020–2025): built. SQL extraction reads MAE text through `lib/glyphs.py` (`page_text`, `decode_spans`). A new edition: run `tools/build_glyphmap.py` and commit the map; an outline it cannot name stays undecoded and goes to a person (`lib/data/glyph-decisions.tsv`).
@@ -89,7 +90,7 @@ Decisions and their reasons are in `DECISIONS.md`; measurements live beside the 
   - 2016 and 2018 indices: ministry rows lack page numbers, so the index is rejected.
   - `MEF/II` key collision in 2020 vol. II: in 2024 it was a false Dogane `TAB.` match (`MALTAB.M.A.`), fixed; 2020 not yet re-run.
 - To settle when new reports give clues (maintainer, 2026-12-31): `CONGO` in MEF EE1 p239, GG1 p414, II1 p599 of 2024 (authorisation 61282, LEONARDO) has no country id: the print does not say which Congo. Check each newly imported year for 61282 or the same operation.
-- SQL: **2025 and 2024 are in the database** and on the published explorer (2026-12-31). 2024: 159 tables, all judged done; print discrepancies in `lib/data/known.tsv` and `mcp_server/descrizioni.tsv`; two scanned Dogane pages read by OCR (`lib/ocr.py`, `Out/ocr/`). Minor, open: MAE N1 2024 licence 56169's `JSF` is stored on its IM row only. Next year to import: 2023 (its scanned Difesa annexes need OCR).
+- SQL: **2025 and 2024 are in the database** and on the published explorer (2026-12-31). 2024: 159 tables, all judged done; print discrepancies in `lib/data/known.tsv` and `mcp_server/descrizioni.tsv`; two scanned Dogane pages read by OCR (`lib/ocr.py`, `Out/ocr/`). Minor, open: MAE N1 2024 licence 56169's `JSF` is stored on its IM row only. **2023 is in the database** too (2027-01-01, DECISIONS.md), not yet on the published explorer. Next year to import: 2022.
 - SQL extraction (Phase 3 of `plan.md`) started on 2025 only (2026-10-19): catalogue 2024+2025 from the sources, one SQL table per printed table code. Pilot extracted (MAE/A1, MAE/A2, MAE/T2, MEF/EE, MEF/II, DIFESA/4, DOG/A1C2/M, DOG/A1C2/M1): every printed total and subtotal matches, 11 within 2 cents of rounding; A2 agrees with A1 operator by operator. Review stop B passed, committed. To do, in order:
   1. Two-level headers (a label over several columns): T10, T11, T13, T20, T23, Difesa 3B. Done (2026-10-24, DECISIONS.md): read, checked, importer PASS on all six.
   2. MAE summary tables printed without a ruled grid: B4, D, G1, G2, I, F1. Done (2026-10-24, DECISIONS.md): read, checked, no FAIL, columns agreed, importer PASS on all six.

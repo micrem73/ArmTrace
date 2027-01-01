@@ -1027,3 +1027,17 @@ MEF/LGP	id_nazione	country		paese_utilizzatore
 MEF/REL/LGP	id_banca	bank		banca
 MEF/REL/LGP	cab	cab		banca
 MEF/REL/LGP	id_nazione	country		paese_utilizzatore
+DOG/A1C89/M1APPENDICE	denominazione_operatore	text	Denominazione operatore	
+DOG/A1C89/M1APPENDICE	numero_operazioni_svolte	number	Numero di operazioni svolte	
+DOG/A1C89/M1APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/M1APPENDICE	id_ditta	company		denominazione_operatore
+DOG/A1C89/M2APPENDICE	area_geografica	code	Area geografica	
+DOG/A1C89/M2APPENDICE	paese	text	Paese	
+DOG/A1C89/M2APPENDICE	numero_operazioni_svolte	number	Numero di operazioni svolte	
+DOG/A1C89/M2APPENDICE	stato_avanzamento_annuale_euro	amount	Stato di avanzamento annuale (Euro)	sum
+DOG/A1C89/M2APPENDICE	id_nazione	country		paese
+DOG/A1C89/MAPPENDICE	programma	text	Programma	
+DOG/A1C89/MAPPENDICE	denominazione_operatore	text	Denominazione Operatore	
+DOG/A1C89/MAPPENDICE	stato_avanzamento_annuale_euro	amount	Stato avanzamento annuale (Euro)	sum
+DOG/A1C89/MAPPENDICE	operazioni_svolte	number	Operazioni svolte	
+DOG/A1C89/MAPPENDICE	id_ditta	company		denominazione_operatore
