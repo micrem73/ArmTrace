@@ -5,6 +5,7 @@ records them), so the test does not need `Out/`. MAE A1 (537 pages, ~1 min)
 is left to `ExtractTables.py`; the four here cover the other record shapes.
 """
 import json
+import re
 import sqlite3
 import sys
 from decimal import Decimal
@@ -180,7 +181,7 @@ def stored(year, result, key):
     import sqlite3
 
     import ExtractTables as E
-    spec = extract.specs()[key]
+    spec = extract.specs(year)[key]
     db = sqlite3.connect(":memory:")
     db.executescript(E.SHARED)
     name = extract.sql_name(key)
@@ -1767,3 +1768,257 @@ def test_an_amount_set_lower_than_its_share_stays_first_on_the_line(year, source
     the cell lost its value."""
     r = extract.read_table(2024, "MAE/H2")
     assert r.rows[-1]["cells"][2] == "564.961.747,15 (pari a 34,12 %)"
+
+
+V1_2023, V2_2023 = "2023_LXVII_n2_VOLUME_I.pdf", "2023_LXVII_n2_VOLUME_II.pdf"
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_closed_grid_ends_before_the_prose_under_it(year, sources):
+    r = read_year(year, V1_2023, 58, 58, 54, "MAE/T19",
+                  clip=[0.0, 246.68, 595.28, 724.48])
+    data = [x for x in r.rows if x["kind"] == "data"]
+    assert len(data) == 8
+    assert data[-1]["cells"] == ["Agt 6 Italia", "56872", "06/11/2023", "LEONARDO S.p.A."]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_year_named_beside_its_first_row_is_the_whole_blocks(year, sources):
+    r = read_year(year, V1_2023, 64, 64, 60, "MAE/T22",
+                  clip=[0.0, 127.54, 595.28, 539.08])
+    data = [x for x in r.rows if x["kind"] == "data"]
+    assert [x["cells"][0] for x in data[:5]] == ["Anno 2023"] * 4 + ["Anno 2022"]
+    assert set(statuses(r, "MAE/T22")) <= {"PASS", "ROUNDING"}
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_subtotal_names_its_group_whatever_the_spaces(year, sources):
+    r = read_year(year, V2_2023, 27, 27, 965, "MEF/BB1")
+    assert not r.issues
+    assert "FAIL" not in statuses(r, "MEF/BB1")
+
+
+@pytest.mark.parametrize("year, key, clip, years", [
+    ("2023", "MAE/T4", [78.63, 0.0, 301.5, 841.89], ["2022", "2023"]),
+    ("2023", "MAE/T15", [73.85, 0.0, 524.06, 841.89], ["2016", "2017"]),
+])
+def test_two_year_columns_with_no_wall_between_their_labels(year, sources, key, clip, years):
+    page, printed = {"MAE/T4": (27, 23), "MAE/T15": (54, 50)}[key]
+    try:
+        labels = read_year(year, V1_2023, page, page, printed, key, clip=clip).labels
+    except extract.Refused as refused:      # for another label: the years are apart
+        labels = str(refused).split("'")
+    assert all(any(label.endswith(y) and not re.search(r"\d{4} \d{4}", label)
+                   for label in labels) for y in years)
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_year_boxed_left_of_the_grid_is_its_blocks(year, sources):
+    r = read_year(year, V1_2023, 45, 45, 41, "MAE/T12",
+                  clip=[0.0, 166.1, 595.28, 543.13])
+    data = [x for x in r.rows if x["kind"] == "data"]
+    assert [x["cells"][0] for x in data] == [y for y in ("2023", "2022", "2021", "2020")
+                                             for _ in range(4)]
+    assert not [i for i in r.issues if "beside" in i[2]]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_category_wrapped_on_the_next_line_is_one_row(year, sources):
+    r = read_year(year, V1_2023, 561, 561, 557, "MAE/B7")
+    told = [x["cells"][4] for x in r.rows if x["cells"][3] == "014"]
+    assert told and all(t.endswith("DI SCENARI MILITARI") for t in told)
+    assert not [x for x in r.rows if x["cells"][4] == "DI SCENARI MILITARI"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_space_under_a_digit_does_not_split_the_number(year, sources):
+    r = read_year(year, V1_2023, 876, 876, 872, "MAE/O2")
+    told = [c for x in r.rows for c in x["cells"]]
+    assert "€ 304.599.312,38" in told
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_full_stops_written_apart_stay_on_their_name(year, sources):
+    r = read_year(year, V1_2023, 52, 52, 48, "MAE/T142")
+    told = [c for x in r.rows for c in x["cells"]]
+    assert "AVIO S.p.A.." in told and "AVIO S.p.A .." not in told
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_licence_centred_between_its_movements_is_no_row_of_its_own(year, sources):
+    r = read_year(year, V1_2023, 865, 865, 861, "MAE/N1")
+    told = [x["cells"] for x in r.rows]
+    assert not [c for c in told if "53776" in c and "REGNO UNITO" not in c]
+    assert [c for c in told if "53776" in c and "EXP def" in c]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_header_printed_above_the_grid_with_no_box(year, sources):
+    r = read_year(year, V2_2023, 11, 11, 949, "MEF/REL/KK1",
+                  clip=[0.0, 127.75, 595.28, 438.36])
+    assert len([x for x in r.rows if x["kind"] == "data"]) == 17
+    assert "€ 1.904.411.249,28" in r.rows[-1]["cells"]
+
+
+def test_a_years_header_variants_are_its_own():
+    assert "Fasce di valori" in extract.specs("2023")["MAE/T4"].columns[0].labels
+    assert "Fasce di valori" not in extract.specs("2025")["MAE/T4"].columns[0].labels
+    assert extract.specs("2023")["MAE/T2"].columns[0].labels[-1] == "Valori"
+    assert len(extract.specs("2023")["MAE/T15"].totals) == len(extract.specs()["MAE/T15"].totals) + 1
+
+
+@pytest.mark.parametrize("year", ["2023"])
+@pytest.mark.parametrize("key,page,printed,fails", [
+    ("MAE/T1", 22, 18, 0), ("MAE/T15", 54, 50, 0),
+    # The categories add up to MATERIALI, the four type totals to TOTALE.
+    ("MAE/T23", 66, 62, 0),
+    # As printed: T13's categories of 2020 add up to MATERIALI, not to TOTALE
+    # (value and number), and the Numero totals of 2022 and 2023 are one unit
+    # under their rows.
+    ("MAE/T13", 48, 44, 5)])
+def test_2023_totals_add_up(year, key, page, printed, fails, sources):
+    r = read_year("2023", V1_2023, page, page, printed, key)
+    got = extract.checks(r, extract.specs("2023")[key])
+    # T13's five are recorded as the print's (lib/data/known.tsv), not as failures.
+    assert not [c for c in got if c[3] == "FAIL"]
+    assert len([c for c in got if c[3] == "PRINT"]) == fails, [c for c in got if c[3] != "PASS"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_section_named_in_a_box_of_its_own_heads_the_rows_under_it(year, sources):
+    r = read_year(year, V1_2023, 22, 22, 18, "MAE/T1", (89.35, 0.0, 470.95, 841.89))
+    assert not [i for i in r.issues if i[1] == "outside"]
+    got = [(x["group"], x["cells"][0][:12]) for x in r.rows]
+    assert got[0][0] == "ESPORTAZIONI" and ("IMPORTAZIONI", "Importazioni") in got
+    # The total over both is in neither.
+    assert got[-1] == (None, "TOTALE EXP +")
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_scanned_ruled_page_is_read_between_its_rules(year, sources):
+    """3B's page 934: OCR from `Out/ocr/`, every row's figures adding up."""
+    r = read_year(year, V1_2023, 934, 934, 930, "DIFESA/A2C6/3B")
+    assert len(r.rows) == 71 and not r.issues
+    assert [x["cells"][0] for x in (r.rows[0], r.rows[-1])] == ["60", "130"]
+    got = extract.checks(r, extract.specs(year)["DIFESA/A2C6/3B"])
+    assert got and not [c for c in got if c[3] not in ("PASS", "UNCHECKED")], got[:4]
+
+
+T5_CLIP, T6_CLIP = (0.0, 450.62, 595.28, 622.29), (75.86, 0.0, 462.71, 841.89)
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_2023_t5_names_its_value_block_in_mln(year, sources):
+    r = read_year(year, V1_2023, 29, 29, 25, "MAE/T5", clip=T5_CLIP)
+    assert [x["kind"] for x in r.rows][-2:] == ["total", "total"]
+    got = extract.checks(r, extract.specs(year)["MAE/T5"])
+    assert len([c for c in got if c[3] in ("PASS", "ROUNDING")]) == len(got) == 10, got
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_ranking_with_no_position_numbers(year, sources):
+    """2023 T6: 25 countries, unnumbered, amounts in `mln` and `K`."""
+    r = read_year(year, V1_2023, 32, 32, 28, "MAE/T6", clip=T6_CLIP)
+    assert len(r.rows) == 25 and not r.issues
+    assert r.rows[0]["cells"][:5] == ["", "FRANCIA", "465,4", "mln", "(1)"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_2023_t9_two_columns_to_a_year(year, sources):
+    r = read_year(year, V1_2023, 42, 42, 38, "MAE/T9", clip=(0.0, 249.62, 595.28, 333.61))
+    assert not r.issues
+    assert [x["cells"] for x in r.rows][0] == ["2023", "241,14", "5,1", "239"]
+    assert [x["cells"][0] for x in r.rows] == ["2023", "2022", "2021", "2020", "2019"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_2023_t21_two_blocks_of_years_side_by_side(year, sources):
+    r = read_year(year, V1_2023, 63, 63, 59, "MAE/T21", clip=(0.0, 381.01, 595.28, 592.26))
+    assert not r.issues and len(r.rows) == 12
+    assert r.rows[0]["cells"] == ["2023", "ID", "478", "1.250.734.125,98"]
+    got = extract.checks(r, extract.specs(year)["MAE/T21"])
+    assert len(got) == 8 and not [c for c in got if c[3] != "PASS"], got
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_total_label_boxed_in_its_figures_column(year, sources):
+    """2023 A3 p502: `Totale :` has its own little box, inside `Autorizzazioni`."""
+    r = extract.read_table(year, "MAE/A3")
+    total = next(x for x in r.rows if x["kind"] == "total")
+    assert total["cells"][:2] == ["Totale :", "2.101"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_name_drawn_in_two_abutting_pieces_has_no_space(year, sources):
+    r = extract.read_table(year, "MAE/T141")
+    names = " | ".join(str(x["cells"]) for x in r.rows)
+    assert "S.P. A." not in names and "ITAL IA" not in names
+    assert "RWM ITALIA S.P.A." in names and "MBDA ITALIA S.p.A." in names
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_2023_f1_rows_split_by_the_print(year, sources):
+    """p750 `... (MODELLO: MODEL 83` runs past its column; p791 an amount
+    stands half a line over its item."""
+    r = extract.read_table(year, "MAE/F1")
+    assert any("MODEL 83 QUIK RELEA" in c for x in r.rows for c in x["cells"])
+    row = next(x for x in r.rows if "11.272,00" in x["cells"])
+    assert row["cells"][6] == "MESI" and row["cells"][4] == ""
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_3b_scanned_adds_up_to_its_printed_years(year, sources):
+    """All 407 rows of the scanned 3B, against the totals printed on p938."""
+    r = extract.read_table(year, "DIFESA/A2C6/3B")
+    assert [int(x["cells"][0]) for x in r.rows if x["kind"] == "data"] == list(range(1, 408))
+    got = extract.checks(r, extract.specs(year)["DIFESA/A2C6/3B"])
+    assert not [c for c in got if c[3] not in ("PASS", "UNCHECKED")]
+    sums = [sum(extract.parse("amount", x["cells"][i])[0] for x in r.rows if x["kind"] == "data")
+            for i in range(3, 7)]
+    assert [f"{v:.2f}" for v in sums] == ["15193716.79", "4916990.09", "19804651.00", "45080735.57"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_the_scanned_register_lists(year, sources):
+    """37 registered, 2 suspended, 15 cancelled, each with its register number."""
+    r = extract.read_table(year, "DIFESA/A5/2")
+    assert len(r.rows) == 54 and not r.issues
+    assert r.rows[0]["cells"][:2] == ["00892", "GM SPAZIO S.r.l."]
+    assert r.rows[36]["cells"][1] == "DATASEL S.r.l."
+    assert r.labels[:2] == ["N° Iscr.", "Società"]
+    assert all(len(x["cells"][0]) == 5 for x in r.rows)
+    got = extract.checks(r, extract.specs(year)["DIFESA/A5/2"])
+    assert not [c for c in got if c[3] == "FAIL"], got
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_3a_scanned_by_request_and_country(year, sources):
+    """89 authorisations, adding up to the two totals boxed under p932."""
+    r = extract.read_table(year, "DIFESA/A2C6/3A")
+    assert [int(x["cells"][0]) for x in r.rows] == list(range(1, 90))
+    assert r.rows[0]["cells"][:4] == ["1", "20181517", "28/04/2023", "DANIMARCA"]
+    got = extract.checks(r, extract.specs(year)["DIFESA/A2C6/3A"])
+    assert [c[3] for c in got] == ["PASS", "PASS"], got
+    # Cut by the print: kept as printed. Notes that only show through the paper
+    # are not read.
+    cells = {x["cells"][0]: x["cells"] for x in r.rows}
+    assert (cells["26"][3], cells["58"][3]) == ("SUD", "A")
+    assert cells["71"][1] == "20231895"
+    assert [n for n, c in cells.items() if c[7:] and c[7]] == ["15"]
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_an_editions_own_columns_are_in_the_rebuilt_table(year, sources):
+    """3A's request number and country exist in 2023 only: the rebuild has them."""
+    from lib import views
+    key = "DIFESA/A2C6/3A"
+    db = stored(year, extract.read_table(year, key), key)
+    cells = views.render(*views.from_db(db, key, year), extract.specs(year)[key])[0]["cells"]
+    assert "20181517" in cells and "DANIMARCA" in cells
+
+
+@pytest.mark.parametrize("year", ["2023"])
+def test_a_legend_just_beyond_the_cut_is_still_the_tables_note(year, sources):
+    """2023 T6's legend starts 0.9 pt past the verified cut of its page."""
+    r = extract.read_table(year, "MAE/T6")
+    assert [n[2] for n in r.notes] == ["Legenda: K= migliaia €; mln= milioni €; mdi= miliardi €"]

@@ -36,13 +36,15 @@ with groups), `group`, `data`.
 """
 import csv
 import functools
+import importlib
+import itertools
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from lib import geometry as geo
 from lib import grammar as gra
-from lib import glyphs, ocr, source
+from lib import glyphs, ocr, rules, source
 
 DATA = Path(__file__).parent / "data"
 TOL = geo.RULE_TOL
@@ -241,7 +243,10 @@ def not_imported():
     return {row["table"] for row in _rows("columns.tsv") if row["type"] == "none"}
 
 
-def specs():
+def specs(year=None):
+    """The agreed columns and totals; with `year`, plus the header variants
+    and total lines only that edition prints (`editions/y<year>.py`,
+    `COLUMN_LABELS` and `TOTALS`)."""
     out = {}
     for row in _rows("columns.tsv"):
         if row["type"] == "none":
@@ -297,7 +302,51 @@ def specs():
                                  "must name an amount, number or date column")
     for row in _rows("totals.tsv"):
         out[row["table"]].totals.append((re.compile(row["label"]), row["expr"]))
+    if year:
+        _edition_specs(out, year)
     return out
+
+
+def _edition(year, name, default):
+    """The edition's `name`, or `default` (also for a year with no edition)."""
+    try:
+        edition = importlib.import_module(f"editions.y{year}")
+    except ModuleNotFoundError as exc:
+        if exc.name != f"editions.y{year}":
+            raise
+        return default
+    return getattr(edition, name, default)
+
+
+def _edition_specs(out, year):
+    try:
+        edition = importlib.import_module(f"editions.y{year}")
+    except ModuleNotFoundError as exc:
+        if exc.name != f"editions.y{year}":
+            raise
+        return
+    for table, extra in getattr(edition, "EXTRA_COLUMNS", {}).items():
+        columns = out[table].columns
+        for key, col_type, label, after, of in extra:
+            col = Column(key, col_type, [label])
+            if of:
+                col.of, col.from_unit = of, None
+            at = next((i + 1 for i, c in enumerate(columns) if c.key == after), len(columns))
+            columns.insert(at, col)
+    for (table, key), labels in getattr(edition, "COLUMN_LABELS", {}).items():
+        col = next(c for c in out[table].columns if c.key == key)
+        col.labels = [x for x in col.labels if x] + labels.split("|")
+    for (table, key), against in getattr(edition, "COLUMN_AGAINST", {}).items():
+        next(c for c in out[table].columns if c.key == key).against = against
+    for table, label, expr in getattr(edition, "TOTALS", ()):
+        out[table].totals.append((re.compile(label), expr))
+
+
+def same_name(a, b):
+    """Two printings of one group's name: spaces apart only (2023 MEF BB1)."""
+    if not rules.on("group_name_spaces"):
+        return a == b
+    return "".join((a or "").split()) == "".join((b or "").split())
 
 
 def sql_name(key):
@@ -358,6 +407,29 @@ def page_words(page, frame=None):
         if not any((w.text, u + du, v + dv) in seen for du in (-1, 0, 1) for dv in (-1, 0, 1)):
             seen.add((w.text, u, v))
             once.append(w)
+    # One word written in two pieces that touch, no space at the seam (2023
+    # T141 `MBDA ITAL` + `IA S.p.A.`): one word.
+    if rules.on("join_split_words"):
+        once.sort(key=lambda w: (round(w.v0), w.u0))
+    joined = []
+    for w in once if rules.on("join_split_words") else ():
+        head = joined[-1] if joined else None
+        if (head and abs(w.v0 - head.v0) < 0.2 and abs(w.u0 - head.u1) < 0.2
+                and (head.text[-1:].isalpha() or head.text[-1:] == ".") and w.text[:1].isalpha()):
+            head.text, head.u1 = head.text + w.text, w.u1
+        else:
+            joined.append(w)
+    if rules.on("join_split_words"):
+        once = joined
+    # Full stops written apart but touching the word they end are its own
+    # (2023 MAE T142 `AVIO S.p.A` + `..`).
+    for stop in [w for w in once if rules.on("loose_full_stops")
+                 and w.text.strip() and not w.text.strip(" .")]:
+        head = next((w for w in once if w is not stop and abs(w.v0 - stop.v0) < 1
+                     and abs(stop.u0 - w.u1) < 0.3 and not w.text[-1:].isspace()), None)
+        if head:
+            head.text, head.u1 = head.text + stop.text.strip(), stop.u1
+            once.remove(stop)
     return frame, once
 
 
@@ -687,7 +759,7 @@ class Reader:
         first line, one cell per measure, divided where the body's walls are."""
         measures = [c for c in self.spec.printed if c.type == "years"]
         out = []
-        for cell in header["cells"]:
+        for cell in self.split_bare_years(header, words, walls):
             inner = sorted({round(u) for u, _a, _b in walls
                             if cell["u0"] + TOL < u < cell["u1"] - TOL})
             mine = sorted((w for w in words if header["v0"] < w.vmid < header["v1"]
@@ -703,6 +775,29 @@ class Reader:
             for a, b in zip([cell["u0"]] + inner, inner + [cell["u1"]]):
                 text = " ".join(w.text.strip() for w in under if a < w.umid < b)
                 out.append({**cell, "over": over, "text": text, "u0": a, "u1": b})
+        return out
+
+    def split_bare_years(self, header, words, walls):
+        """Two year columns with no wall between their labels (2023 MAE T4
+        `2022 2023`, T15 `2016 2017`): one cell per year, divided where a wall
+        stands in the gap between the words, else midway."""
+        out = []
+        for cell in header["cells"]:
+            mine = sorted((w for w in words if header["v0"] < w.vmid < header["v1"]
+                           and cell["u0"] < w.umid < cell["u1"] and w.text.strip()
+                           and w.text.strip() in cell["text"].split()), key=lambda w: w.u0)
+            text = cell["text"].split()
+            if (not rules.on("bare_year_labels") or len(text) < 2 or len(mine) != len(text)
+                    or [w.text.strip() for w in mine] != text
+                    or not all(re.fullmatch(r"(19|20)\d\d", t) for t in text)):
+                out.append(cell)
+                continue
+            cuts = [cell["u0"]]
+            for a, b in zip(mine, mine[1:]):
+                cuts.append(next((u for u, _a, _b in walls if a.u1 < u < b.u0), (a.u1 + b.u0) / 2))
+            cuts.append(cell["u1"])
+            out += [{**cell, "text": t, "u0": a, "u1": b}
+                    for t, a, b in zip(text, cuts, cuts[1:])]
         return out
 
     def labels_above(self, header, words, levels):
@@ -797,7 +892,13 @@ class Reader:
         if n == 1 and printed[0].type == "block":
             # A block printed under no header cell (T21: `Anno 2022` over each
             # year's block): a column of no width, its value the heading's.
-            return [{"text": "", "u0": lo, "u1": lo, "bold": False}] + cells
+            # Or boxed left of the header, beside its block's first row
+            # (2023 T12 `2023`): the column is where those years stand.
+            years = [w for w in words if w.vmid > header["v1"] and w.u1 <= lo + TOL
+                     and rules.on("year_left_of_header")
+                     and YEAR_HEADING.fullmatch(w.text.strip())]
+            left = min((w.u0 for w in years), default=lo + 1) - 1
+            return [{"text": "", "u0": left, "u1": lo, "bold": False}] + cells
         left = [w for w in words if w.vmid > header["v1"] and w.u1 <= lo + TOL and w.text.strip()]
         starts = sorted({round(min(w.u0 for w in band)) for band in geo.row_bands(left)}
                         | {round(w.u0) for band in geo.row_bands(left)
@@ -824,7 +925,14 @@ class Reader:
         labels = [[fold(x, self.year) for x in c.labels] for c in printed[n:]]
         if not labels:
             return None
-        for top, bottom in zip(levels, levels[1:]):
+        pairs = list(zip(levels, levels[1:]))
+        # No rule over the header (2023 MEF/REL/KK1): the line right above the
+        # first rule, its box as tall as that line.
+        if levels and rules.on("header_without_top_rule"):
+            above = geo.row_bands([w for w in words if w.vmid < levels[0][0] and w.text.strip()])
+            if above:
+                pairs.append(((min(w.v0 for w in above[-1]) - 1, 0, 0), levels[0]))
+        for top, bottom in pairs:
             if bottom[0] - top[0] < geo.ROW_GAP_MIN:
                 continue
             inside = sorted((w for w in words if top[0] < w.vmid < bottom[0] and w.text.strip()),
@@ -849,6 +957,8 @@ class Reader:
             # The box's own edges, where its walls stand.
             box = [u for u, v0, v1 in walls if v0 <= top[0] + geo.RULE_TOL
                    and v1 >= bottom[0] - geo.RULE_TOL]
+            if not top[1] and not top[2]:       # no box: the grid's walls below
+                box = [u for u, v0, _v1 in walls if abs(v0 - bottom[0]) <= TOL]
             if len(box) >= 2:
                 edges[0], edges[-1] = min(box), max(box)
             cells = [{"text": " ".join(w.text.strip() for w in g), "u0": a, "u1": b,
@@ -871,14 +981,45 @@ class Reader:
         """A scanned page already read by OCR (`lib/ocr.py`): its records, each
         flagged so. False when the page is not one."""
         printed = self.spec.printed
-        rows = ocr.rows(self.year, sp.doc.name, sp.pdf_page, [c.type for c in printed])
-        if rows is None:
+        columns = ocr.columns(self.year, sp.doc.name, sp.pdf_page)
+        if columns is None:
             return False
+        # A `years` column is one scanned column per year, oldest first (3B:
+        # the four that close on the edition's).
+        # The scanned page's own columns, where the edition names them (3A).
+        named = _edition(self.year, "SCAN_COLUMNS", {}).get(self.result.key)
+        if named:
+            printed = [next(c for c in printed if c.key == key) for key in named]
+        span = columns - len(printed) + 1 if any(c.type == "years" for c in printed) else 1
+        order, self.year_of = [], {}
+        for col in printed:
+            for n in range(span if col.type == "years" else 1):
+                if col.type == "years":
+                    self.year_of[len(order)] = int(self.year) - span + 1 + n
+                order.append(col)
+        rows = ocr.rows(self.year, sp.doc.name, sp.pdf_page,
+                        ["amount" if c.type == "years" else c.type for c in order])
         self.count("ocr")
-        self.order, self.v_now = self.order or printed, None
+        self.order, self.v_now = order, None
+        self.result.columns = order
+        self.result.labels = self.result.labels or [c.labels[0] if c.labels else "" for c in order]
         for row in rows:
+            above = self.result.rows[-1] if self.result.rows else None
+            if above and rules.on("ocr_record_over_pages") and not row[0] and any(row):
+                # A record going on from the page before (Difesa 4).
+                above["cells"] = [" ".join(t for t in pair if t)
+                                  for pair in zip(above["cells"], row)]
+                continue
             self.no_movement_flag = "read by OCR"
             self.emit(sp, "data", row)
+        # What the edition read on the page image itself.
+        here = (self.result.key, sp.pdf_page)
+        self.result.labels = _edition(self.year, "SCAN_LABELS", {}).get(
+            self.result.key, self.result.labels)
+        if total := _edition(self.year, "SCAN_TOTALS", {}).get(here):
+            self.emit(sp, "total", list(total))
+        for label, value in _edition(self.year, "SCAN_SUMMARY", {}).get(here, ()):
+            self.result.totals.append((sp.pdf_page, sp.printed_page, label, value))
         return True
 
     def read_page(self, sp):
@@ -964,6 +1105,13 @@ class Reader:
         if len(spanning) < 2 and any(c.type == "block" for c in self.spec.printed):
             spanning = [b for b, length in _wall_lengths(mine, v_top)
                         if length >= 0.5 * (last_line - v_top)]
+        # A grid closed under its rows (2023 T19): every wall ends on one
+        # floor, rows below the header's own between. What follows is prose.
+        end = max(b for _u, _a, b in mine) if mine else 0
+        if rules.on("closed_grid") and len(mine) >= 2 and all(end - b <= TOL for _u, _a, b in mine) \
+                and any(abs(f - end) <= TOL for f in floors) \
+                and sum(v_top + TOL < f < end - TOL for f in floors) >= 3:
+            spanning = [b for _u, _a, b in mine]
         total, boxed = None, []
         if len(spanning) >= 2:
             # Down to the last wall of the grid, however short: B4 p682 prints a
@@ -1394,15 +1542,19 @@ class Reader:
                             put(box[run[0]], c, " ".join(rows[k][c] for k in run))
                             for k in run[1:]:
                                 put(box[k], c, "")
-                if len(valued) < 2 or lines == [0] or apart:
+                centred = rules.on("value_centred_between_lines")
+                if len(valued) < 2 or lines == [valued[0] if centred else 0] or apart:
                     continue
+                # The box's first record, whose line may stand under a value
+                # centred between two (2023 N1 53776).
+                first = box[valued[0] if centred else 0]
                 texts = [rows[k][i] for k in lines]
                 for k in lines:
                     put(box[k], i, "")
                 if stacked and i == stacked[0]:
-                    put(box[0], stacked[1], " ".join(texts[1:]))
+                    put(first, stacked[1], " ".join(texts[1:]))
                     texts = texts[:1]
-                put(box[0], i, " ".join(texts))
+                put(first, i, " ".join(texts))
         return out
 
     def label_outside(self, row, band, walls):
@@ -1439,6 +1591,14 @@ class Reader:
                     geo.cell_matrix([band], self.page_cells)[0]) if t}
                 if (all(w.vmid <= max(x.v1 for x in above) for w in band)
                         and not taken & mine):
+                    above.extend(band)
+                    continue
+                # A category's description wrapped to the next line (2023 MAE
+                # B7): words under the description alone. A category's own line
+                # prints its code.
+                told = next((i for i, c in enumerate(self.order or [])
+                             if c.key == "descrizione_categoria_materiali"), None)
+                if rules.on("wrapped_category") and told and mine == {told} and told - 1 in taken:
                     above.extend(band)
                     continue
                 level = _on_line(band, above)
@@ -1586,6 +1746,11 @@ class Reader:
                                       if cell["u0"] < u < cell["u1"] and v0 < v < v1) \
                         or self.upright_block(cell, v, ()) or row[i] \
                         or (getattr(self, "heading", "") if not any(col.labels) else "")
+                    # A year named beside its block's first row alone (2023
+                    # T22): the rows under it are that year's too.
+                    if rules.on("year_beside_first_row") and not any(col.labels) \
+                            and YEAR_HEADING.fullmatch(row[i]):
+                        self.heading = row[i]
         if not any(row):
             return
         self.no_movement(row)
@@ -1776,7 +1941,7 @@ class Reader:
                     carried.add(i)
             elif kind in ("subtotal", "total"):
                 named = SUBTOTAL_TAIL.match(row[i]) if kind == "subtotal" else None
-                if named and self.carried.get(i, named.group(1)) != named.group(1):
+                if named and not same_name(self.carried.get(i, named.group(1)), named.group(1)):
                     self.result.issues.append(
                         (sp.pdf_page, "carry", f"{col.key} {self.carried[i]!r} carried "
                                                f"into a group closed by {row[i]!r}"))
@@ -1791,8 +1956,12 @@ class Refused(Exception):
 def read_table(year, key, spec=None, root=".", pages=None):
     """`pages` (SourcePage list) instead of the table index: the tests read
     the sources directly, since `Out/` is not in git."""
-    spec = spec or specs()[key]
+    rules.use(year)
+    spec = spec or specs(year)[key]
     pages = list(pages if pages is not None else source.table_pages(year, key, root))
+    own = _edition(year, "READERS", {}).get(key)
+    if own:
+        return globals()[own](year, key, spec, pages)
     for marked, read in ((lambda c: c.event, read_list), (lambda c: c.scales, read_year_cells),
                          (lambda c: c.under, read_stacked),
                          (lambda c: c.prints_text, read_side_by_side),
@@ -1804,6 +1973,10 @@ def read_table(year, key, spec=None, root=".", pages=None):
         reader.read_page(sp)
     summaries_under(reader.result, spec)
     boxed_total(reader.result, spec)
+    if rules.on("total_label_in_first_column"):
+        label_beside(reader.result)
+    if key in _edition(year, "HALVES", ()):
+        join_halves(reader.result)
     stacked_up(reader.result, getattr(reader, "stacked", None))
     licences_before(reader.result)
     if spec.link:
@@ -1812,6 +1985,36 @@ def read_table(year, key, spec=None, root=".", pages=None):
         from_colours(reader.result, spec, pages)
     set_units(reader.result, spec)
     return reader.result
+
+
+def join_halves(result):
+    """One record printed on two levels less than a line apart (2023 F1 p791,
+    the amount over its item): two rows filling no cell in common are one."""
+    rows = []
+    for row in result.rows:
+        prev = rows[-1] if rows else None
+        if (prev and prev["kind"] == row["kind"] == "data" and prev["pdf_page"] == row["pdf_page"]
+                and prev.get("v") and row.get("v") and abs(row["v"] - prev["v"]) < 6
+                and not any(a and b for a, b in zip(prev["cells"], row["cells"]))):
+            prev["cells"] = [a or b for a, b in zip(prev["cells"], row["cells"])]
+        else:
+            rows.append(row)
+    result.rows[:] = rows
+
+
+LABELLED_FIGURE = re.compile(r"(Totale\s*:)\s+([\d.,]+)")
+
+
+def label_beside(result):
+    """A total's label boxed inside its first figure's column (2023 A3 `Totale
+    :` | `2.101`): the label goes to the empty column before it."""
+    for row in result.rows:
+        if row["kind"] != "total":
+            continue
+        for i in range(1, len(row["cells"])):
+            m = LABELLED_FIGURE.fullmatch(row["cells"][i] or "")
+            if m and not row["cells"][i - 1]:
+                row["cells"][i - 1], row["cells"][i] = m.group(1), m.group(2)
 
 
 def read_transposed(year, key, spec, pages):
@@ -1831,6 +2034,17 @@ def read_transposed(year, key, spec, pages):
             continue
         cells = header["cells"]
         labels = [gra.normalise_text(c["text"]) for c in cells]
+        overs = [gra.normalise_text(c.get("over", "")) for c in cells]
+        if rules.on("two_columns_per_year") \
+                and all(fold(x, year) in [fold(a, year) for a in anno.labels] for x in overs):
+            rows = _year_pairs_down(sp, words, header, overs, labels, measures, result)
+            result.pages["header"] = result.pages.get("header", 0) + 1
+            result.labels, result.columns = overs[::2], spec.printed
+            for when, values in rows:
+                row_ord += 1
+                result.rows.append(_year_row(sp, row_ord, "data", spec,
+                                             [when] + [values.get(m.key, "") for m in measures]))
+            continue
         if not all(fold(x, year) in [fold(a, year) for a in anno.labels] for x in labels):
             raise Refused(f"printed {labels}, agreed {anno.labels}")
         result.pages["header"] = result.pages.get("header", 0) + 1
@@ -1859,8 +2073,86 @@ def read_transposed(year, key, spec, pages):
     return result
 
 
+def _year_row(sp, row_ord, kind, spec, cells):
+    return {"carried": set(), "pdf_page": sp.pdf_page, "printed_page": sp.printed_page,
+            "row_ord": row_ord, "kind": kind, "group": None, "cells": cells,
+            "order": spec.printed, "year_of": {}, "source_file": sp.doc.name.split("/")[-1]}
+
+
+def _year_pairs_down(sp, words, header, overs, labels, measures, result):
+    """[(year, {measure: text})] of a transposed table with two columns to a
+    year (2023 T9): a measure is the one labelling the column, or the unit
+    printed beside it (`239 | autorizzazioni`)."""
+    named = {fold(m.labels[-1], result.key): m.key for m in measures}
+    out = [(YEAR.search(over).group(), {}) for over in overs[::2]]
+    body = [w for w in words if w.vmid > header["v1"] and w.text.strip()]
+    for band in geo.row_bands(body):
+        row = [gra.normalise_text(t) for t in geo.cell_matrix([band], header["cells"])[0]]
+        for j, (_when, values) in enumerate(out):
+            left, right = row[2 * j], row[2 * j + 1]
+            unit = named.get(fold(right, result.key))
+            if unit:
+                values[unit] = left
+                continue
+            for text, label in ((left, labels[2 * j]), (right, labels[2 * j + 1])):
+                key = named.get(fold(label, result.key))
+                if key and text:
+                    values[key] = text
+                elif text:
+                    result.issues.append((sp.pdf_page, "outside", f"{text!r}: no measure"))
+    return out
+
+
+def read_year_pairs(year, key, spec, pages):
+    """Blocks of years side by side, each with its measures, one block of rows
+    under another (2023 T21): a row per label and year."""
+    result = Result(key)
+    measures = [c for c in spec.printed if c.type in ("number", "amount")]
+    row_ord = 0
+    for sp in pages:
+        _frame, words = page_words(sp)
+        years, blocks, printed = [], [], []
+        for band in geo.row_bands([w for w in words if w.text.strip()]):
+            tokens = " ".join(w.text.strip() for w in sorted(band, key=lambda w: w.u0)).split()
+            text = " ".join(tokens)
+            if re.fullmatch(r"(Anno (19|20)\d\d ?)+", text):
+                years = YEAR.findall(text) and [m.group() for m in YEAR.finditer(text)]
+                blocks.append((years, []))
+                continue
+            if not blocks:
+                continue                            # the caption
+            if text.startswith("TIPOLOGIA"):
+                # Each year's labels, as printed and as agreed.
+                for labels in itertools.product(*(m.labels for m in measures)):
+                    if fold(text, year) == fold(" ".join(
+                            ["TIPOLOGIA"] + list(labels) * len(years)), year):
+                        printed = list(labels)
+                        break
+                else:
+                    raise Refused(f"printed {text!r}, agreed {[m.labels for m in measures]}")
+                continue
+            n = len(years) * len(measures)
+            values, label = tokens[-n:], " ".join(tokens[:-n])
+            if len(tokens) > n and all(gra.parse_number(v) is not None for v in values):
+                blocks[-1][1].append((label, values))
+            elif not STAMP.search(text):
+                result.issues.append((sp.pdf_page, "outside", f"line {text[:60]!r}"))
+        for years, rows in blocks:
+            for i, when in enumerate(years):
+                for label, values in rows:
+                    row_ord += 1
+                    cells = [when, label] + values[i * len(measures):(i + 1) * len(measures)]
+                    kind = "total" if TOTAL_LEAD.match(label) else "data"
+                    result.rows.append(_year_row(sp, row_ord, kind, spec, cells))
+        if blocks:
+            result.pages["header"] = result.pages.get("header", 0) + 1
+            result.labels = ["", "TIPOLOGIA"] + printed
+            result.columns = spec.printed
+    return result
+
+
 DOUBLE_WALL = 4.0         # two rules this close are one wall drawn double (T14.2)
-SCALES = {"K": 1000, "Mio": 1000000, "Mrd": 1000000000}
+SCALES = {"K": 1000, "mln": 1000000, "Mio": 1000000, "Mrd": 1000000000}
 RANK = re.compile(r"\(\s*(\d+)\s*\)")
 
 
@@ -1898,6 +2190,17 @@ def read_year_cells(year, key, spec, pages):
         mids = [(w.u0 + w.u1) / 2 for w in years]
         step = min(b - a for a, b in zip(mids, mids[1:]))
         left = mids[0] - step / 2
+        # A ranking may print no position numbers at all (2023 T6).
+        numbered = not rules.on("unnumbered_ranking") or any(min(b, key=lambda w: w.u0).text.strip().isdigit()
+                       for b in bands[head + 1:])
+        if sp.clip and rules.on("legend_outside_cut"):
+            # A legend the cut left just outside it is the table's all the same.
+            _, whole = page_words(source.SourcePage(sp.doc, sp.pdf_page, sp.printed_page), frame)
+            for band in geo.row_bands([w for w in whole if w.text.strip()]):
+                text = " ".join(w.text.strip() for w in sorted(band, key=lambda w: w.u0))
+                if text.startswith("Legenda") and not any(is_note(" ".join(
+                        w.text.strip() for w in b)) and "Legenda" in b[0].text for b in bands):
+                    result.notes.append((sp.pdf_page, sp.printed_page, gra.normalise_text(text)))
         for band in bands[head + 1:]:
             band = sorted(band, key=lambda w: w.u0)
             text = " ".join(w.text.strip() for w in band)
@@ -1907,7 +2210,9 @@ def read_year_cells(year, key, spec, pages):
                 result.notes.append((sp.pdf_page, sp.printed_page, gra.normalise_text(text)))
                 continue
             stub = [w.text.strip() for w in band if (w.u0 + w.u1) / 2 < left]
-            if not stub or not stub[0].isdigit():
+            if stub and not numbered and len(stub) < len(band):
+                stub.insert(0, "")
+            if not stub or not (stub[0].isdigit() or not numbered):
                 result.issues.append((sp.pdf_page, "outside", f"line {text[:60]!r}"))
                 continue
             row_ord += 1
@@ -1918,7 +2223,7 @@ def read_year_cells(year, key, spec, pages):
                         and min(range(len(mids)), key=lambda k: abs(mids[k] - (w.u0 + w.u1) / 2)) == j]
                 part = {}
                 for t in mine:
-                    kind = (unit if t in SCALES else rank if rank and RANK.fullmatch(t)
+                    kind = (unit if t in SCALES and (t != "mln" or rules.on("mln_unit")) else rank if rank and RANK.fullmatch(t)
                             else value if gra.parse_number(t) is not None else None)
                     if kind is None or kind.key in part:
                         result.issues.append((sp.pdf_page, "outside", f"{label} {t!r}"))
@@ -2153,7 +2458,11 @@ def read_stacked(year, key, spec, pages):
                           if SECTION.fullmatch(" ".join(w.text.strip() for w in bands[i]))), None)
             if title is not None:
                 section = bands[title][0].text.strip()
-            top = bands[title][0].vmid if title is not None else -float("inf")
+            # With no title, the header starts at the rule over it: what is above
+            # is the caption (2023 T1 `Tabella 1 / Valore autorizzazioni ...`).
+            top = bands[title][0].vmid if title is not None else \
+                max((v for v in across if v < v_head and rules.on("sections_in_boxes")),
+                    default=-float("inf"))
             floor = min((v for v in across if v > v_head), default=None)
             if floor is None:
                 raise Refused(f"p{sp.pdf_page}: header with no rule under it")
@@ -2202,10 +2511,15 @@ def read_stacked(year, key, spec, pages):
                     result.issues.append((sp.pdf_page, "outside", f"{' '.join(figures)!r}: no value above"))
             if not records:
                 continue
+            headings = []
             for v, t in texts:
                 box = (max([x for x in across if x <= v], default=-float("inf")),
                        min([x for x in across if x > v], default=float("inf")))
                 mine = [r for r in records if box[0] <= sum(r["v"]) / len(r["v"]) < box[1]]
+                if not mine and rules.on("sections_in_boxes") and SECTION.fullmatch(t):
+                    # A section named in a box of its own (2023 T1).
+                    headings.append((v, t))
+                    continue
                 if not mine:
                     result.issues.append((sp.pdf_page, "outside", f"{t!r}: no record"))
                     continue
@@ -2223,9 +2537,14 @@ def read_stacked(year, key, spec, pages):
                         row_order.append(col)
                 row_ord += 1
                 kind = "total" if TOTAL_LEAD.match(label) else "data"
+                mid = sum(rec["v"]) / len(rec["v"])
+                group = next((t for v, t in sorted(headings, reverse=True) if v < mid), section)
+                # Past a heading's box, a total not naming it is over them all.
+                if headings and kind == "total" and group and group not in label:
+                    group = None
                 result.rows.append({
                     "carried": set(), "pdf_page": sp.pdf_page, "printed_page": sp.printed_page,
-                    "row_ord": row_ord, "kind": kind, "group": section, "cells": cells,
+                    "row_ord": row_ord, "kind": kind, "group": group, "cells": cells,
                     "order": row_order, "year_of": year_of,
                     "source_file": sp.doc.name.split("/")[-1]})
     return result
@@ -2469,13 +2788,29 @@ def read_list(year, key, spec, pages):
         result.rows.append(row)
 
     for sp in pages:
-        _frame, words = page_words(sp)
+        scanned = ocr.lines(year, sp.doc.name, sp.pdf_page)
+        if scanned is None:
+            _frame, words = page_words(sp)
+        else:                   # read by OCR: no two words touch
+            result.pages["ocr"] = result.pages.get("ocr", 0) + 1
+            # The digital signature under a list is the scan's, not the list's.
+            signed = min((y - 3 for _x, y, t in scanned if t.startswith("Digitally")),
+                         default=float("inf"))
+            words = [geo.Word(t, x, x + 2, y - 4, y + 4, 10, False, "ocr", False)
+                     for x, y, t in scanned if t and y < signed]
         started = False
         for band in geo.row_bands(words):
             band = [w for w in sorted(band, key=lambda w: w.u0) if w.text.strip()]
             text = " ".join(w.text.strip() for w in band)
             if not text:
                 continue
+            if scanned is not None:
+                if text.startswith("Digitally"):
+                    break                       # the scan's signature, under the list
+                if item is None and text.startswith("Società "):
+                    seen_labels.update({"denominazione": "Società", "numero_iscrizione": "N° Iscr.",
+                                        "data_cancellazione": "Data Canc."})
+                    continue
             heading = LIST_HEADING.match(text)
             first = LIST_ITEM.match(band[0].text.strip())
             if heading:

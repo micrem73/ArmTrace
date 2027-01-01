@@ -9,6 +9,13 @@ sys.path.insert(0, str(Path(__file__).parent))
 ROOT = Path(__file__).resolve().parent.parent
 
 
+@pytest.fixture(autouse=True)
+def no_rules():
+    """Each test starts with no edition's reading rules on."""
+    from lib import rules
+    rules.use(None)
+
+
 @pytest.fixture
 def sources(year):
     """The year's volumes are in In/<year>/ with the manifest's page counts.

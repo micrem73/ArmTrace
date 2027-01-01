@@ -196,7 +196,7 @@ def table_part(db, year, key, wanted, failing=True):
     name = extract.sql_name(key)
     view, labels = [], []
     if db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone():
-        spec = extract.specs()[key]
+        spec = extract.specs(year)[key]
         # A multi-year layout has no as-printed view: its page shows the rows only.
         view = views.render(*views.from_db(db, key, year), spec) if spec.printed_view else []
         labels = [x for (x,) in db.execute(
@@ -360,7 +360,7 @@ def build(year, pages, path, db_path=None):
         wanted = wanted or sample_pages(year, key)
         view, labels = [], []
         if db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone():
-            spec = extract.specs()[key]
+            spec = extract.specs(year)[key]
             # A multi-year layout has no as-printed view: its page shows the rows only.
             view = views.render(*views.from_db(db, key, year), spec) if spec.printed_view else []
             labels = [x for (x,) in db.execute(
