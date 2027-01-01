@@ -96,6 +96,69 @@ def test_a_payment_an_earlier_licence_also_matches_does_not_tell_the_number():
     assert lc.number_of(new, paid, old) is None  # nine clear payments are too few
 
 
+def test_a_licence_has_one_mef_number():
+    cands = [licence(1, 1000)]
+    totals = {2025: {"X": [country(1, 1000)]}}
+    # two numbers paid it in full: one of them is another licence's
+    old_and_new = [payment(1, 90000, "X", 1000), payment(1, 100200, "X", 1000)]
+    links, _ = lc.payment_links(old_and_new, cands, totals)
+    assert [(x["number"], x["grade"]) for x in links[1]] == [(100200, "probabile")]
+    two_new = [payment(1, 100100, "X", 1000), payment(1, 100200, "X", 1000)]
+    assert lc.payment_links(two_new, cands, totals)[0] == {}
+
+
+def test_a_refund_takes_back_what_was_paid_before_it():
+    cands = [licence(1, 1000, date="2024-06-01", year=2024)]
+    paid = payment(1, 95000, "X", 1000, 2024)
+    # all of it given back the year after: the number paid nothing
+    assert lc.payment_links([paid, payment(1, 95000, "X", -1000)], cands, both_years())[0] == {}
+    # a part given back: what is left is a part payment, no longer the whole value
+    links, _ = lc.payment_links([paid, payment(1, 95000, "X", -100)], cands, both_years())
+    assert [(x["grade"], x["paid"]) for x in links[1]] == [("debole", 90000)]
+    assert "rimbors" in links[1][0]["why"]
+    # a refund of money paid before the years imported takes nothing from a later payment
+    links, _ = lc.payment_links([payment(1, 95000, "X", -50, 2024), payment(1, 95000, "X", 1000)],
+                                cands, both_years())
+    assert links[1][0]["grade"] == "forte" and links[1][0]["paid"] == 100000
+
+
+def customs_line(year, before):
+    db = lc.sqlite3.connect(":memory:")
+    db.row_factory = lc.sqlite3.Row
+    db.execute("CREATE TABLE dog_a1c2_m (year, row_ord, source_file, pdf_page, id_ditta, codice_valuta, "
+               "ammontare_in_valuta, materiale_oggetto_del_contratto, quantita, "
+               "stato_avanzamento_annuale_euro, utilizzo_anni_precedenti_euro)")
+    db.execute("INSERT INTO dog_a1c2_m VALUES (?, 1, 'v', 1, 1, 'EUR', 1000, 'POMPA', 1, 500, ?)", (year, before))
+    return db
+
+
+def test_a_licence_of_the_year_has_nothing_exported_the_years_before():
+    def of(year):
+        return {"id": (year, 1), "firm": 1, "goods": [], "items_rows": [(1, "POMPA", 1000, "EUR")]}
+
+    assert list(lc.customs(customs_line(2025, 0), [of(2025)])) == [(2025, 1)]
+    assert lc.customs(customs_line(2025, 300), [of(2025)]) == {}
+    assert list(lc.customs(customs_line(2025, 300), [of(2024)])) == [(2024, 1)]
+
+
+def exported(paese, degree, **by_year):
+    years = {int(y[1:]): cents * 100 for y, cents in by_year.items()}
+    return {"paese": paese, "grado_dogane": degree, "by_year": years, "prova": "p", "operatore": "F",
+            "data": "d", "euro": "1.00", "esportato": "x", "anni_dogane": "x", "quantita": "x",
+            "quantita_non_attribuita": "x", "url_dogane": "x"}
+
+
+def test_a_country_cannot_get_more_exports_than_customs_prints_for_it():
+    rows = [exported("X", "forte", y2025=60), exported("X", "debole", y2025=50), exported("Y", "forte", y2025=9)]
+    gone = lc.hold_to_customs(rows, {2025: {"X": 7000, "Y": 900}})
+    # the weaker link goes first; what is left fits
+    assert [r["esportato"] for r in rows] == ["x", "", "x"] and len(gone) == 1
+    assert rows[1]["paese"] == "X" and "M2" in rows[1]["prova"]
+    # a country M2 does not print received nothing; two years are checked apart
+    rows = [exported("Z", "forte", y2024=1, y2025=1)]
+    assert lc.hold_to_customs(rows, {2024: {"Z": 100}, 2025: {}}) and rows[0]["esportato"] == ""
+
+
 def test_two_groups_that_make_the_total_decide_nothing():
     cands = [licence(i, euro) for i, euro in enumerate((10, 20, 30))]
     cands.append(licence(3, 0))
@@ -183,10 +246,23 @@ def test_licences_are_chosen_by_country_number_material_and_company(rows):
     assert all(r["paese"] != "NIGERIA" for r in lc.select(rows, paese="niger"))
 
 
-def test_exports_count_every_row_that_is_surely_or_probably_the_licence(rows):
-    # Customs cuts two of this licence's five descriptions short: probabile, not left out
+def test_exports_count_every_row_that_is_surely_or_probably_the_licence():
+    def line(row, material):
+        db.execute("INSERT INTO dog_a1c2_m VALUES (2025, ?, 'v', 1, 1, 'EUR', 1000, ?, 1, 200, 0)", (row, material))
+
+    db = customs_line(2025, 0)  # POMPA, 500
+    line(2, "POMPA TIPO A SERIE SPECIALE CON RICAMBI")
+    licences = [{"id": (2025, 1), "firm": 1, "goods": [],
+                 "items_rows": [(1, "POMPA", 1000, "EUR"),
+                                (1, "POMPA TIPO A SERIE SPECIALE CON RICAMBI E ATTREZZI", None, None)]}]
+    degree, cents, *_ = lc.customs(db, licences)[2025, 1]
+    assert (degree, cents) == ("probabile", 70000)  # one description cut short: not left out
+
+
+def test_an_export_customs_places_elsewhere_is_withdrawn(rows):
+    # M2 prints no Jamaica: the Customs rows linked to its one licence were another's
     (only,) = lc.select(rows, paese="giamaica")
-    assert only["esportato"] == "74004.00" and only["grado_dogane"] == "probabile"
+    assert only["esportato"] == "" and "M2" in only["prova"]
 
 
 def test_only_licences_a_country_can_still_take_are_said_to_be_unlisted(rows):

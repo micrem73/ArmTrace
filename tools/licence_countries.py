@@ -15,9 +15,13 @@ country beside a licence: every country here is a deduction, never a fact of the
 Three witnesses:
 - the totals by country (B7; B6 for cooperation programmes): number of licences, their
   sum, their categories. A group of licences that is the only one to make them is taken;
-- the payments by company (MEF II): licence number, country, amount paid;
+- the payments by company (MEF II): licence number, country, amount paid, less refunds;
 - Customs (M) tells what left, not where: added beside, with the degree of `collega`, and
   the quantities of its rows beside those authorised. Quantities weigh on no degree.
+
+Three checks take links away, never add one: a licence has one MEF number; a Customs row with
+exports of previous years is not of its own year's licences; the exports linked to a
+country's licences cannot exceed what Customs prints for that country (M2).
 
 Totals are of one year. Payments and exports are read across years: a licence is paid and
 shipped in its own year or later, so both are matched against the licences of every year in
@@ -238,6 +242,25 @@ def could(c, number, paid_in):
     return c["year"] <= paid_in and number < later
 
 
+def net_of_refunds(paid):
+    """The payments of one number, a year each and in order, less what was given back: a
+    refund takes from the latest payments before it. One with nothing before it (paid in a
+    year not imported) takes nothing."""
+    left = []
+    for p in paid:
+        if p["paid"] > 0:
+            left.append(dict(p))
+            continue
+        back = -p["paid"]
+        for q in reversed(left):
+            taken = min(back, q["paid"])
+            if taken:
+                q["paid"] -= taken
+                q["refunded"] = True
+                back -= taken
+    return [q for q in left if q["paid"] > 0]
+
+
 def payment_links(payments, licences, countries):
     """(links {licence id: [link]}, refused payments).
     `countries` {year: {name: [its totals]}}. A payment equal to one licence of the company,
@@ -253,18 +276,32 @@ def payment_links(payments, licences, countries):
     for p in sorted(payments, key=lambda p: p["year"]):
         keys[p["firm"], p["number"], p["country"]].append(p)
     amounts = {}  # what was paid under a number: each year's, and all of them together
-    for key, paid in keys.items():
+    for key, all_paid in keys.items():
+        paid = net_of_refunds(all_paid)
         amounts[key] = list(paid)
         if len(paid) > 1:
             amounts[key].append({**paid[-1], "paid": sum(p["paid"] for p in paid),
-                                 "years": tuple(p["year"] for p in paid)})
+                                 "years": tuple(p["year"] for p in paid),
+                                 "refunded": any(p.get("refunded") for p in paid)})
     exact = {key: {c["id"]: (c, p) for p in many if p["paid"] > 0 for c in by_firm[key[0]]
                    if c["value"] == p["paid"] and could(c, key[1], p["year"])}
              for key, many in amounts.items()}
-    claims = collections.Counter(next(iter(found)) for found in exact.values() if len(found) == 1)
+    claims = collections.defaultdict(list)  # licence: the numbers that paid its whole value
+    for (_, number, _), found in exact.items():
+        if len(found) == 1:
+            (c, _), = found.values()
+            claims[c["id"]].append((number, NEW_NUMBER.get(c["year"], 0) <= number))
+
+    def chosen(ident):
+        """A licence has one number: of several, the one of its own year, if one only is."""
+        numbers = {n for n, _ in claims[ident]}
+        return numbers if len(numbers) == 1 else {n for n, new in claims[ident] if new}
+
     links, refused, dated = collections.defaultdict(list), [], []
 
     def link(c, p, grade, why):
+        if p.get("refunded"):
+            why += " (al netto dei rimborsi)"
         links[c["id"]].append({"country": p["country"], "grade": grade, "number": p["number"],
                                "paid": p["paid"], "why": why, "years": p.get("years", (p["year"],)),
                                "file": p.get("file"), "page": p.get("page")})
@@ -276,16 +313,18 @@ def payment_links(payments, licences, countries):
         if len(found) != 1:
             continue
         (c, p), = found.values()
+        if chosen(c["id"]) != {p["number"]}:
+            continue
         if not fits(c, p["country"]):
             refused.append((p, c))
             continue
         new = p["number"] >= NEW_NUMBER[c["year"]]
-        grade = "forte" if new and claims[c["id"]] == 1 else "probabile"
+        grade = "forte" if new and len(claims[c["id"]]) == 1 else "probabile"
         link(c, p, grade, f"MEF II {when(p)} n. {p['number']}: pagato l'intero importo, {p['country']}"
              + ("" if new else " (numero di un anno precedente)"))
         if grade == "forte":
             dated.append((p["number"], c["date"]))
-    whole = set(links)
+    whole = set(claims)  # paid in full, under one number or several: no part payment is theirs
 
     def first_date(number):
         later = [date for n, date in dated if n >= number]
@@ -293,8 +332,8 @@ def payment_links(payments, licences, countries):
 
     parts = collections.defaultdict(list)  # licence: the part payments only it could have had
     for key, many in amounts.items():
-        p = many[-1]  # all that was paid under the number
-        if exact[key] or p["paid"] <= 0:
+        p = many[-1] if many else None  # all that was paid under the number
+        if not p or exact[key]:
             continue
         since = first_date(p["number"])
         cands = [c for c in by_firm[p["firm"]]
@@ -424,9 +463,10 @@ def payments(db, year, spelt=None):
 
 
 def customs(db, licences):
-    """{licence id: (degree, exported, file, page, years, quantities, other)}: M rows whose
-    best matches are all one licence's items, among the licences of the row's year and of the
-    years before. `quantities` and `other` as `compare` gives them."""
+    """{licence id: (degree, exported, file, page, years, quantities, other, {year: exported})}:
+    M rows whose best matches are all one licence's items, among the licences of the row's year
+    and of the years before. A row with exports of previous years is never of its own year's
+    licences. `quantities` and `other` as `compare` gives them."""
     by_firm = collections.defaultdict(list)
     for a in licences:
         head = {row: (value, currency)
@@ -440,7 +480,8 @@ def customs(db, licences):
         amount = (r["ammontare_in_valuta"], r["codice_valuta"])
         graded = [(mcp.grade(amount[0] is not None and amount == value,
                              r["materiale_oggetto_del_contratto"], material), ident)
-                  for ident, material, value in by_firm[r["id_ditta"]] if ident[0] <= r["year"]]
+                  for ident, material, value in by_firm[r["id_ditta"]]
+                  if ident[0] < r["year"] or (ident[0] == r["year"] and not r["utilizzo_anni_precedenti_euro"])]
         best = min((g for g, _ in graded if g), key=mcp.GRADES.index, default=None)
         same = {ident for g, ident in graded if g == best}
         if best and len(same) == 1:
@@ -452,8 +493,12 @@ def customs(db, licences):
         # forte and probabile rows are one contract's lines; debole only if there is nothing else
         mine = [r for r in rows if r[0] != "debole"] or rows
         worst = max((r[0] for r in mine), key=mcp.GRADES.index)
+        by_year = collections.Counter()
+        for r in mine:
+            by_year[r[4]] += r[1]
         out[ident] = (worst, sum(r[1] for r in mine), mine[0][2], mine[0][3],
-                      sorted({r[4] for r in mine}), *compare(goods[ident], [r[5] for r in mine], lines))
+                      sorted({r[4] for r in mine}), *compare(goods[ident], [r[5] for r in mine], lines),
+                      dict(by_year))
     return out
 
 
@@ -509,6 +554,40 @@ def hold_to_the_totals(rows, b7, b6):
     return withdrawn
 
 
+def customs_totals(db, spelt):
+    """{year: {country: what Customs says left for it}} (M2, which adds up to M)."""
+    out = collections.defaultdict(collections.Counter)
+    for r in query(db, "SELECT year, id_nazione, stato_avanzamento_annuale_euro AS euro FROM dog_a1c2_m2"):
+        out[r["year"]]  # a year with the table: a country it does not print received nothing
+        if r["id_nazione"] in spelt:
+            out[r["year"]][spelt[r["id_nazione"]]] += cents(r["euro"])
+    return out
+
+
+def hold_to_customs(rows, sent):
+    """Exports linked to a country's licences cannot exceed what M2 prints for it that year:
+    there the Customs links other than forte are withdrawn, and if that is not enough, all of
+    them. The country stays. Returns what was withdrawn."""
+    withdrawn = []
+    for year, totals_ in sorted(sent.items()):
+        for keep in (("forte",), ()):
+            there = collections.defaultdict(list)
+            for r in rows:
+                if r["paese"] and year in r["by_year"]:
+                    there[r["paese"]].append(r)
+            for name, mine in sorted(there.items()):
+                if sum(r["by_year"][year] for r in mine) <= totals_.get(name, 0) + 5:
+                    continue
+                for r in mine:
+                    if r["grado_dogane"] not in keep:
+                        withdrawn.append((name, year, r["operatore"], r["data"], r["euro"], r["grado_dogane"]))
+                        r.update(esportato="", grado_dogane="", anni_dogane="", quantita="",
+                                 quantita_non_attribuita="", url_dogane="", by_year={},
+                                 prova=f"Dogane ritirate: {name} avrebbe nel {year} più esportazioni "
+                                       f"di quante M2 stampa; {r['prova']}")
+    return withdrawn
+
+
 def of_year(db, year, spelt):
     """(licences, B7, B6) of one year, checked against each other."""
     licences = authorisations(db, "mae_a1", year)
@@ -548,15 +627,22 @@ def build(path, *years):
     asked = {mcp.plain(r["name"]): spelt[r["id"]]
              for r in query(db, "SELECT name, id FROM country_name") if r["id"] in spelt}
     url = {(r["year"], r["file"]): r["url"] for r in query(db, "SELECT year, file, url FROM fonte")}
+    sent = customs_totals(db, spelt)
     db.close()
     out, report_ = [], {"alone": {}, "links": {}, "refused": [], "licences": [], "withdrawn": [],
                         "payments": pays, "unlisted": [], "spellings": asked}
-    for year in sorted(set(years)):
-        rows = rows_of(year, data[year], links, exported, url, pays, report_)
-        report_["licences"] += data[year][0]
-        report_["links"].update((a["id"], links[a["id"]]) for a in data[year][0] if a["id"] in links)
-        report_["refused"] += [(p, c) for p, c in refused if c["year"] == year]
-        out += rows
+    every = []  # M2 is held against the licences of all years: an export is of any of them
+    for year in sorted(have):
+        mine = report_ if year in years else {k: type(v)() for k, v in report_.items()}
+        every += rows_of(year, data[year], links, exported, url, pays, mine)
+        if year in years:
+            report_["licences"] += data[year][0]
+            report_["links"].update((a["id"], links[a["id"]]) for a in data[year][0] if a["id"] in links)
+            report_["refused"] += [(p, c) for p, c in refused if c["year"] == year]
+    report_["customs"] = hold_to_customs(every, sent)
+    for r in every:
+        del r["by_year"]
+    out = [r for r in every if r["anno"] in years]
     build.report = report_
     return out
 
@@ -638,7 +724,8 @@ def rows_of(year, data, links, exported, url, pays, report_):
             "url_a1": link(year, a["file"], a["page"]),
             "url_b": link(year, where["file"], where["page"]) if where else "",
             "url_mef": link(pay["years"][-1], pay["file"], pay["page"]) if pay else "",
-            "url_dogane": link(dog[4][0], dog[2], dog[3]) if dog else ""})
+            "url_dogane": link(dog[4][0], dog[2], dog[3]) if dog else "",
+            "by_year": dog[7] if dog else {}})
     report_["withdrawn"] += hold_to_the_totals(out, b7, b6)
     for r in out:
         del r["cents"]
@@ -660,6 +747,8 @@ def report(rows):
               f"{p['country']}, che non ha le categorie {' '.join(sorted(c['cats']))}")
     for name, firm, date, euro, grade in r["withdrawn"]:
         print(f"ritirato (supera i totali di {name}): {firm} {date} {euro}, era {grade}")
+    for name, year, firm, date, euro, grade in r["customs"]:
+        print(f"Dogane ritirate (oltre M2 {year} di {name}): {firm} {date} {euro}, era {grade}")
     for x in rows:
         if x["prova"].startswith("prove in contraddizione"):
             print(f"contraddizione: {x['operatore']} {x['data']} {x['euro']}: {x['prova']}")

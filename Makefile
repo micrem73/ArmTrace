@@ -1,6 +1,6 @@
 # One command for "done": lint, then the full suite. test-fast is for the edit loop.
 # The golden tests need the sources in In/ (bash In/download_185.sh In In/manifest.tsv).
-.PHONY: check lint test-fast test regress eval eval-questions
+.PHONY: check lint test-fast test regress eval eval-questions eval-licences
 
 check: lint test
 
@@ -30,3 +30,6 @@ eval:
 eval-questions:
 	python3 tools/build_site.py
 	python3 tools/eval_questions.py $(YEAR)
+
+eval-licences:
+	python3 tools/eval_licences.py

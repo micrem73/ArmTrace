@@ -1151,3 +1151,26 @@ Maintainer: "tenere i valori come sono ora nel database, annotando la discrepanz
   the values chosen by hand. Fewer than 10 in the fullest band, or numbers not rising with
   the years, stop the tool. Every year in the database now takes part. Rule fitted on two
   years only: check the number of each new one.
+
+## 2027-01-01 — Licences: three checks that take links away
+
+- **Asked** (maintainer), after the links to Jamaica and Bosnia turned out to exceed Customs'
+  country table ("è sbagliato il collegamento").
+- **Exports per country** cannot exceed M2 for that year (M2 adds up to M to the cent, 2024 and
+  2025), over the licences of all years. Links other than forte are withdrawn, then all of the
+  country's that year, as for the payment totals. The country stays. This drops good links
+  beside the wrong one: which is wrong is not told by the total.
+- **One MEF number per licence**: of several that each paid its whole value, the one of the
+  licence's own year if one only is; otherwise none.
+- **`Utilizzo anni precedenti`** above zero: the Customs row is not of a licence of its own year.
+- **Next** (maintainer: "accoppiare ai totali per paese è una buona idea"): give licences and
+  Customs rows their countries together, against B6/B7 and M2. Not built. Customs' destination
+  is not proved to be MAE's or MEF's.
+
+## 2027-01-01 — Licences: refunds
+
+Maintainer: "lo strumento deve considerare anche i pagamenti negativi (rimborsi)". Within a year
+MEF II's negative rows were already summed. Across years a refund now takes back from the latest
+earlier payments of the same company, number and country (`net_of_refunds`): all given back,
+the number links nothing; a part, what is left is a part payment. A refund with no earlier
+payment imported takes nothing. The first numbers (`number_of`) still read each year alone.

@@ -23,6 +23,9 @@ richiesta non nomina un anno, chiedili tutti: `SELECT DISTINCT year FROM mae_a1`
 Si combinano. Senza filtri: il riepilogo di tutte le licenze. Se non sai come è scritto un
 paese o un nome, usa `cerca` del server armtrace.
 
+Dopo ogni modifica a `tools/licence_countries.py`: `make eval-licences` (confronto con le
+ricostruzioni fatte da persone) e riporta i conteggi.
+
 ## 2. Esegui
 
 ```bash
@@ -68,4 +71,8 @@ differenza uscirà in futuro: può riguardare anche anni precedenti (`utilizzo_a
 - `quantita`: autorizzate (MAE, sole voci materiale) ed esportate (righe Dogane collegate) per
   materiale, col grado Dogane. `quantita_non_attribuita` sono le altre unità degli stessi contratti:
   se c'è, dillo, l'uguaglianza non è tutto il contratto. Le quantità non cambiano il grado del paese.
+- Lo strumento ritira i collegamenti che non reggono: un solo numero MEF per licenza; una riga
+  Dogane con utilizzo di anni precedenti non è di una licenza di quell'anno; l'esportato verso un
+  paese non supera Dogane M2. Se `prova` dice «Dogane ritirate», dillo: manca il collegamento, non
+  è provato che la licenza non sia stata esportata.
 - `anni_mef` e `anni_dogane` dicono in quale relazione stanno pagamenti ed esportazioni: dillo.
