@@ -1126,3 +1126,28 @@ Maintainer's goal: "importare il 2024 nel db". The split of the 2024 reports was
 
 Maintainer: "tenere i valori come sono ora nel database, annotando la discrepanza, e correggere H2". Values kept: MAE T14.1 percentages, MAE N1 shipment count, Difesa 3A totals (the sum of rows 47-137, not rows 1, 6, 7 dated 2024) and 3B row 227 are `PRINT` in `lib/data/known.tsv`; MAE B4's clipped `MONTENEGRO` and MAE H1/H2's `34,12 %` (the page shows 4,12) keep the PDF's text, noted in `mcp_server/descrizioni.tsv`.
 
+## 2027-01-01 — Licences and countries across years
+
+- **Asked** (maintainer): the reconstruction over more than one year.
+  `tools/licence_countries.py 2024 2025` writes one TSV per year.
+- **Totals stay per year** (B7, B6 of the licence's year). **Payments and Customs are matched
+  against the licences of all years together**: a payment or export of year P can be of a
+  licence of year P or earlier, never under a licence number of a later year's applications.
+  An amount that licences of two years could have received links neither.
+- **First number of a year's applications**: 2024 94000 (exact payments go from 8 to 24 per
+  500 numbers there), 2025 99000. A new year needs its line in `NEW_NUMBER`.
+- **Amounts of two years under one number** are also tried added together (instalments).
+- **One number per licence**: where two numbers could only part-pay the same licence, neither
+  is linked.
+- **Measured**: totals alone against MEF agree 40 of 42 over both years (2025 alone: 15 of 16
+  before). 2025's degrees: forte 314 (was 311), probabile 54 (58), debole 45 (46), not
+  determined 2163 (2161). The part-payment figure (7 of 11) was not measured again.
+- **Quantities** (maintainer): per material, authorised goods (A1 type 01) beside the linked M
+  rows' quantities, and the units of the same contracts counted in neither. No degree uses
+  them.
+- **First numbers computed and stored** (maintainer): `lib/data/licence-numbers.tsv`. For a
+  year not there: payments equal to one licence of the company and to none of an earlier year, counted by 500 numbers; the
+  start of the run up to the fullest band with at least a third of it. Gives 94000 and 99000,
+  the values chosen by hand. Fewer than 10 in the fullest band, or numbers not rising with
+  the years, stop the tool. Every year in the database now takes part. Rule fitted on two
+  years only: check the number of each new one.

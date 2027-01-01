@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 NOT_COMPUTED = "Importi che nessuna query ha restituito: "
 SEND_BACKS = 3  # times an answer goes back for such amounts, before the person is told instead
-ANALYSIS_RUN = re.compile(r"python3? +\S*licence_countries\.py +(\d{4})")
+ANALYSIS_RUN = re.compile(r"python3? +\S*licence_countries\.py((?: +\d{4}\b)+)")
 DEGREE = re.compile(r"\b(fort[ei]|probabil|debol|non determinat)")
 # words of a company's name that do not tell it from the others
 GENERIC = {"italia", "italy", "italiana", "fabbrica", "industrie", "industries", "systems", "sistemi",
@@ -206,7 +206,8 @@ def degree_said(event):
         content = (json.loads(line).get("message") or {}).get("content")
         for b in content if isinstance(content, list) else []:
             if b.get("type") == "tool_use" and b.get("name") == "Bash":
-                years |= set(ANALYSIS_RUN.findall(b["input"].get("command", "")))
+                for found in ANALYSIS_RUN.findall(b["input"].get("command", "")):
+                    years |= set(found.split())
     text = plain(answer(event))
     if not years or DEGREE.search(text):
         return 0

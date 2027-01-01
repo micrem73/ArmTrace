@@ -18,12 +18,82 @@ import licence_countries as lc  # noqa: E402
 DB = ROOT / "site" / "armtrace.sqlite"
 
 
-def licence(ident, euro, cats=("001",), firm=1, date="2025-06-01"):
-    return {"id": ident, "firm": firm, "date": date, "value": euro * 100, "items": frozenset(cats)}
+def licence(ident, euro, cats=("001",), firm=1, date="2025-06-01", year=2025):
+    return {"id": ident, "year": year, "firm": firm, "date": date, "value": euro * 100, "items": frozenset(cats)}
 
 
 def country(n, euro, cats=("001",)):
     return {"n": n, "value": euro * 100, "items": frozenset(cats)}
+
+
+def payment(firm, number, name, euro, year=2025):
+    return {"year": year, "firm": firm, "number": number, "country": name, "paid": euro * 100}
+
+
+def both_years(name="X"):
+    return {y: {name: [country(1, 1000)]} for y in (2024, 2025)}
+
+
+def test_a_later_year_pays_an_earlier_licence():
+    cands = [licence(1, 1000, date="2024-06-01", year=2024)]
+    links, _ = lc.payment_links([payment(1, 95000, "X", 1000)], cands, both_years())
+    assert links[1][0]["grade"] == "forte" and links[1][0]["years"] == (2025,)
+    # the instalments of two years make the licence together
+    paid = [payment(1, 95000, "X", 400, 2024), payment(1, 95000, "X", 600)]
+    links, _ = lc.payment_links(paid, cands, both_years())
+    assert links[1][0]["grade"] == "forte" and links[1][0]["years"] == (2024, 2025)
+
+
+def test_a_payment_two_years_could_have_received_links_neither():
+    cands = [licence(1, 1000, date="2024-06-01", year=2024), licence(2, 1000)]
+    assert lc.payment_links([payment(1, 95000, "X", 1000)], cands, both_years())[0] == {}
+    # a number of 2025's applications is never a 2024 licence's, nor is an earlier payment
+    assert list(lc.payment_links([payment(1, 100000, "X", 1000)], cands, both_years())[0]) == [2]
+    assert list(lc.payment_links([payment(1, 95000, "X", 1000, 2024)], cands, both_years())[0]) == [1]
+
+
+def test_two_numbers_that_part_pay_one_licence_link_neither():
+    cands = [licence(1, 1000)]
+    paid = [payment(1, 100100, "X", 300), payment(1, 100200, "X", 200)]
+    assert lc.payment_links(paid, cands, {2025: {"X": [country(1, 1000)]}})[0] == {}
+
+
+def test_quantities_are_compared_material_by_material():
+    def line(row, material, qty, amount=100):
+        return {"year": 2025, "row_ord": row, "id_ditta": 1, "codice_valuta": "EUR",
+                "ammontare_in_valuta": amount, "materiale_oggetto_del_contratto": material, "quantita": qty}
+
+    goods = [("POMPA TIPO A", 7), ("VALVOLA TIPO B", 2)]
+    lines = [line(1, "POMPA TIPO A", 5), line(2, "ALTRA DICITURA", 4), line(3, "POMPA TIPO A", 9, amount=50)]
+    # the other line of the contract is told, never counted; another contract is neither
+    assert lc.compare(goods, lines[:1], lines) == ([("POMPA TIPO A", 7, 5)], 4)
+    assert lc.compare(goods, [lines[1]], lines) == ([], 9)
+
+
+def test_the_first_number_is_where_the_exact_payments_become_many():
+    old = [90000] * 3 + [93500] * 5
+    new = [94000] * 12 + [94500] * 30 + [95000] * 20 + [99000] * 4
+    assert lc.first_number(old + new) == 94000
+    assert lc.first_number(old) is None
+
+
+def test_the_stored_numbers_are_the_ones_the_payments_give(rows):
+    db = lc.sqlite3.connect(f"{DB.as_uri()}?mode=ro", uri=True)
+    db.row_factory = lc.sqlite3.Row
+    earlier = []
+    for year, number in sorted(lc.read_numbers().items()):
+        licences = lc.authorisations(db, "mae_a1", year)
+        assert lc.number_of(licences, lc.payments(db, year), earlier) == number, year
+        earlier += licences
+    db.close()
+
+
+def test_a_payment_an_earlier_licence_also_matches_does_not_tell_the_number():
+    new = [licence(i, 1000 + i) for i in range(12)]
+    paid = [payment(1, 99000 + i, "X", 1000 + i) for i in range(12)]
+    assert lc.number_of(new, paid) == 99000
+    old = [licence(100 + i, 1000 + i, year=2024) for i in range(3)]
+    assert lc.number_of(new, paid, old) is None  # nine clear payments are too few
 
 
 def test_two_groups_that_make_the_total_decide_nothing():
@@ -43,19 +113,18 @@ def test_one_group_is_taken_and_its_chance_of_being_a_coincidence_told():
 
 def test_a_payment_whose_country_lacks_the_category_is_refused():
     cands = [licence(1, 1000, ("003",))]
-    payments = [{"firm": 1, "number": 100100, "country": "X", "paid": 100000}]
-    links, refused = lc.payment_links(payments, cands, {"X": [country(1, 5, ("010",))]}, 99000)
+    payments = [payment(1, 100100, "X", 1000)]
+    links, refused = lc.payment_links(payments, cands, {2025: {"X": [country(1, 5, ("010",))]}})
     assert links == {} and len(refused) == 1
-    links, refused = lc.payment_links(payments, cands, {"X": [country(1, 5, ("003",))]}, 99000)
+    links, refused = lc.payment_links(payments, cands, {2025: {"X": [country(1, 5, ("003",))]}})
     assert links[1][0]["grade"] == "forte" and refused == []
 
 
 def test_an_old_number_and_a_part_payment_are_weaker():
     cands = [licence(1, 1000), licence(2, 7000, ("018",), firm=2)]
     countries = {"X": [country(1, 1000)], "Y": [country(1, 7000, ("018",))]}
-    payments = [{"firm": 1, "number": 90000, "country": "X", "paid": 100000},
-                {"firm": 2, "number": 100200, "country": "Y", "paid": 350000}]
-    links, _ = lc.payment_links(payments, cands, countries, 99000)
+    payments = [payment(1, 90000, "X", 1000), payment(2, 100200, "Y", 3500)]
+    links, _ = lc.payment_links(payments, cands, {2025: countries})
     assert links[1][0]["grade"] == "probabile" and links[2][0]["grade"] == "debole"
 
 
