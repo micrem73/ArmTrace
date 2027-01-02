@@ -22,15 +22,66 @@ does not:
 import hashlib
 import json
 import math
+import re
 import sqlite3
 from collections import Counter
 from pathlib import Path
 
 import pymupdf
 
-from lib import glyphs, layout
+from lib import glyphs, layout, rules
 
 REPORTS_DIR = "In"
+
+# A grid drawn as a picture (rule `image_rules`): read off the rendered page.
+PICTURE_DPI = 200
+PICTURE_SHARE = 0.25            # of the page one picture covers
+PICTURE_TEXT = 200              # characters: a scan with no text layer has fewer
+PICTURE_FLOOR = 25.0            # pt: no glyph stroke runs this far along a line
+PICTURE_WALL = 10.0             # pt: nor stands this tall
+PICTURE_THICK = 3.0             # pt: wider than this is shading, not a rule
+_DARK = bytes(1 if value < 200 else 0 for value in range(256))
+
+
+def picture_rules(page):
+    """The long thin dark lines of a page whose grid is a bitmap under its text
+    (2022 MAE N1-P2), as stroked line drawings; [] for any other page."""
+    area = abs(page.rect)
+    if (not any(abs(pymupdf.Rect(i["bbox"])) > PICTURE_SHARE * area
+                for i in page.get_image_info())
+            or sum(len(s["chars"]) for s in page.get_texttrace()) < PICTURE_TEXT
+            or len(page.get_drawings()) > 20):
+        return []
+    pix = page.get_pixmap(dpi=PICTURE_DPI, colorspace=pymupdf.csGRAY)
+    dark, w, h = pix.samples.translate(_DARK), pix.width, pix.height
+    pt = 72 / PICTURE_DPI
+    back = page.derotation_matrix
+    out = []
+    for across, count, line, length in (
+            (True, h, lambda y: dark[y * w:(y + 1) * w], PICTURE_FLOOR),
+            (False, w, lambda x: dark[x::w], PICTURE_WALL)):
+        run = re.compile(b"\x01{%d,}" % round(length / pt))
+        open_, done = [], []                # [first line, last line, from, to]
+        for at in range(count):
+            for m in run.finditer(line(at)):
+                for seg in open_:
+                    if seg[1] >= at - 1 and m.start() < seg[3] and seg[2] < m.end():
+                        seg[1], seg[2], seg[3] = at, min(seg[2], m.start()), max(seg[3], m.end())
+                        break
+                else:
+                    open_.append([at, at, m.start(), m.end()])
+            done += [seg for seg in open_ if seg[1] < at]
+            open_ = [seg for seg in open_ if seg[1] >= at]
+        for first, last, a, b in done + open_:
+            if (last - first + 1) * pt > PICTURE_THICK:
+                continue
+            c = (first + last + 1) / 2
+            p1, p2 = ((a, c), (b, c)) if across else ((c, a), (c, b))
+            p1, p2 = (pymupdf.Point(x * pt, y * pt) * back for x, y in (p1, p2))
+            out.append({"type": "s", "color": (0.0, 0.0, 0.0), "fill": None,
+                        "items": [("l", p1, p2)],
+                        "rect": pymupdf.Rect(p1, p2).normalize()})
+    return out
 
 
 class SourcePage:
@@ -43,7 +94,9 @@ class SourcePage:
         self.printed_page = printed_page
         self.clip = pymupdf.Rect(clip) if clip else None
         self.maps = glyphs.page_maps(doc, self.page)
+        self.cid_maps = glyphs.cid_maps(doc, self.page)
         self.direction = self._dominant() if self.clip else None
+        self._pictured = None
 
     @property
     def rect(self):
@@ -78,11 +131,14 @@ class SourcePage:
             if (_direction(direction) == main) if across else not self._along(direction):
                 continue
             fmap = self.maps.get(span.get("font"))
+            cids = self.cid_maps.get(span.get("font"))
             chars = []
             for ch in span.get("chars") or ():
                 if not self._inside(ch[3]):
                     continue
-                if fmap:
+                if cids and ch[1] in cids:
+                    ch = (ord(cids[ch[1]]),) + tuple(ch[1:])
+                elif fmap:
                     text = fmap.get(chr(ch[0]))
                     if text and len(text) == 1:
                         ch = (ord(text),) + tuple(ch[1:])
@@ -92,7 +148,12 @@ class SourcePage:
         return spans
 
     def get_drawings(self):
-        return [d for d in self.page.get_drawings() if self._inside(d["rect"])]
+        drawings = self.page.get_drawings()
+        if rules.on("image_rules"):
+            if self._pictured is None:
+                self._pictured = picture_rules(self.page)
+            drawings = drawings + self._pictured
+        return [d for d in drawings if self._inside(d["rect"])]
 
     def get_text(self, option="text", **kwargs):
         if option != "text":

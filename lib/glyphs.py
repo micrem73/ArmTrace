@@ -21,8 +21,14 @@ from fontTools.cffLib import CFFFontSet
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.transformPen import TransformPen
 
+from lib import rules
+
 DATA = Path(__file__).resolve().parent / "data"
 GLYPHMAP = DATA / "glyphmap.tsv"
+CID_GLYPHS = DATA / "cid-glyphs.tsv"
+CID_FACES = {"ArialMT": "arial", "Arial-BoldMT": "arialbold",
+             "TimesNewRomanPSMT": "timesnewroman", "TimesNewRomanPS-BoldMT": "timesnewromanbold",
+             "Calibri": "calibri", "Calibri-Bold": "calibribold"}
 
 GARBLED_GLYPH = re.compile(r"uniE[0-9A-F]{3}")
 PUA = re.compile(r"[-]")
@@ -202,6 +208,40 @@ def _font_map_cached(doc, xref, basefont):
     if key not in _CACHE:
         _CACHE[key] = font_map(doc, xref, basefont)
     return _CACHE[key]
+
+
+@lru_cache(maxsize=1)
+def cid_glyphs():
+    """face -> {glyph number: character}."""
+    out = {}
+    for line in CID_GLYPHS.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        face, gid, value = line.split("\t")
+        out.setdefault(face, {})[int(gid)] = chr(int(value[2:], 16))
+    return out
+
+
+def cid_maps(doc, page):
+    """Span font name -> {glyph number: character}, for the Identity-H fonts with no
+    /ToUnicode on the page: their text comes out as glyph numbers or U+FFFD. Only
+    an edition with the rule `cid_glyphs` asks. A span name another font shares
+    gets no map."""
+    if not rules.on("cid_glyphs"):
+        return {}
+    by_span = {}
+    for fx in page.get_fonts():
+        xref, basefont, encoding = fx[0], fx[3], fx[5]
+        name = SUBSET_TAG.sub("", basefont).removesuffix("-Identity-H")
+        fmap = None
+        if encoding == "Identity-H" and doc.xref_get_key(xref, "ToUnicode")[0] == "null":
+            fmap = cid_glyphs().get(CID_FACES.get(name.rstrip("0123456789")))
+        span = name[:SPAN_NAME_LEN]
+        if span in by_span and by_span[span] is not fmap:
+            by_span[span] = None
+        else:
+            by_span[span] = fmap
+    return {k: v for k, v in by_span.items() if v}
 
 
 def decode(text, fmap):

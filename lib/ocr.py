@@ -13,6 +13,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 from lib import rules
@@ -114,11 +115,28 @@ def read_grid(pdf, page):
     left, right = min(strokes), max(strokes)
     top = min(strokes[x][1] for x in strokes)
     bottom = max(strokes[x][2] for x in strokes)
-    inside = thick.crop((left, 0, right, height)).resize((1, height), Image.BOX).tobytes()
+    # A paler scan (2022): horizontal rules broken or grey, found with a higher
+    # cut and a shorter share of the line. The walls keep the usual cut.
+    cut, share = (200, 0.5) if rules.on("ocr_faint_rules") else (170, 0.7)
+    flat = thick if cut == 170 else image.point(
+        lambda p: 255 if p < cut else 0).filter(ImageFilter.MaxFilter(3))
+    inside = flat.crop((left, 0, right, height)).resize((1, height), Image.BOX).tobytes()
     floors = [g[len(g) // 2] for g in _groups(
-        [y for y in range(max(top - 8, 0), min(bottom + 9, height)) if inside[y] > 255 * 0.7], 8)]
+        [y for y in range(max(top - 8, 0), min(bottom + 9, height)) if inside[y] > 255 * share], 8)]
     if len(floors) < 2:
         raise ValueError(f"p{page}: no ruled rows found")
+    if rules.on("ocr_faint_rules"):
+        floors = _filled(floors, inside)
+    if rules.on("ocr_faint_rules"):
+        # The scanned sheet's own edge is a long stroke too, right of the grid:
+        # no horizontal rule runs to it.
+        while len(groups := _groups(sorted(strokes), 40)) > 3:
+            mid = (groups[-2][-1] + groups[-1][0]) // 2
+            if 2 * sum(flat.getpixel((mid, y)) > 0 for y in floors) >= len(floors):
+                break
+            for x in groups[-1]:
+                del strokes[x]
+        right = max(strokes)
     clean = image.copy()
     paint = ImageDraw.Draw(clean)
     for y in floors:
@@ -129,6 +147,26 @@ def read_grid(pdf, page):
     for first, last, here in _segments(strokes, floors):
         for col, (a, b) in enumerate(zip(here, here[1:])):
             out += _read_column(clean, col, a[-1] + 1, first, b[0] - 1, last)
+    return out
+
+
+def _filled(floors, inside):
+    """The rules with the missing ones put back: a band some rows tall is cut at
+    the darkest line near each row's expected foot."""
+    pitch = statistics.median(b - a for a, b in zip(floors, floors[1:]))
+    # A line of text dense enough passes for a rule: too near the last one.
+    kept = floors[:1]
+    for y in floors[1:]:
+        if y - kept[-1] > 0.75 * pitch:
+            kept.append(y)
+    floors = kept
+    out = floors[:1]
+    for a, b in zip(floors, floors[1:]):
+        n = round((b - a) / pitch)
+        for k in range(1, n if b - a > 1.6 * pitch else 1):
+            at = a + k * (b - a) // n
+            out.append(max(range(at - 10, at + 11), key=lambda y: (inside[y], -abs(y - at))))
+        out.append(b)
     return out
 
 
@@ -190,7 +228,11 @@ def lines(year, volume, page, root="."):
         words = [(int(r["x"]) * 72 / DPI, int(r["y"]) * 72 / DPI, r["text"])
                  for r in csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)]
     fixes = _fixes(year, volume, page)
-    return [(x, y, fixes.get((0, 0, t), t)) for x, y, t in words]
+    seen, out = Counter(), []
+    for x, y, t in words:
+        seen[t] += 1            # a row above 0 names that occurrence of the word
+        out.append((x, y, fixes.get((seen[t], 0, t), fixes.get((0, 0, t), t))))
+    return out
 
 
 def read_page(pdf, page):
@@ -290,9 +332,24 @@ def rows(year, volume, page, kinds, root="."):
             if key not in fixes and kind == "amount" and rules.on("ocr_euro_sign"):
                 # The euro sign read as another mark (`0,00#`, a `4`).
                 value = re.sub(r"^(-?\d[\d.]*,\d\d)\s?(?:[^\d\s€]{1,3}|4)$", r"\1 €", value)
+            if key not in fixes and rules.on("ocr_faint_rules"):
+                value = _unspeckled(kind, value)
             joined.append(fixes.get(key, value))
         out.append(joined)
     return out
+
+
+def _unspeckled(kind, value):
+    """A pale scan's specks: marks around a number or a code, and an amount's
+    separators read as another mark. Amounts there print as `1.234,56 €`."""
+    if kind in ("amount", "rowsum", "years"):
+        found = re.fullmatch(r"\D*(\d[\d.,-]*?)[.,](\d\d)\D*", value)
+        if found:
+            return re.sub(r"\D", ".", found[1]) + f",{found[2]} €"
+        return value
+    if kind in ("number", "code"):
+        return re.sub(r"^[^\w]+|[^\w]+$", "", value)
+    return value
 
 
 def _anchored(words, columns):
@@ -327,7 +384,14 @@ def _between(floors, words, kinds):
             if not out and not row[0] or out and row[0]:
                 out.append(row)
         # Its number misread: a record still, when most other cells hold amounts.
-        elif 2 * sum(any(re.search(r"\d,\d\d", t) for *_, t in c) for c in row[1:]) > columns:
+        # 3A has two amount columns in eight: count those alone.
+        elif rules.on("ocr_faint_rules") and row[0] and all(
+                any(re.search(r"\d,\d\d", t) for *_, t in c)
+                for c, kind in zip(row, kinds) if kind == "amount"):
+            out.append(row)
+        # (a pale sheet's totals box has no number at all, and is no record)
+        elif (row[0] or not rules.on("ocr_faint_rules")) and 2 * sum(
+                any(re.search(r"\d,\d\d", t) for *_, t in c) for c in row[1:]) > columns:
             out.append(row)
     return out
 

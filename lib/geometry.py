@@ -920,6 +920,7 @@ def lines_of(page, frame=None, foreign_dirs=()):
     # (direction, baseline-v, span) -> glyph list, then words per span.
     runs = defaultdict(list)
     spans = []
+    placed = defaultdict(list)          # glyph -> where it already stands
     try:
         trace = page.get_texttrace()
     except Exception:
@@ -940,6 +941,13 @@ def lines_of(page, frame=None, foreign_dirs=()):
                 continue        # glyph the extractor could not name
             u0, v0 = frame.point(origin[0], origin[1])
             u1, v1 = frame.point(bbox[2], bbox[1])
+            # Faux bold in pieces: the copies are other spans, each holding part
+            # of the words (2022 MAE I `Area Geo`, `rea Geo`, `raficaArea Geo`).
+            if rules.on("faux_bold_pieces") and not text.isspace():
+                if any(abs(u0 - u) < 0.5 * abs(u1 - u0) and abs(v0 - v) < 1
+                       for u, v in placed[text]):
+                    continue
+                placed[text].append((u0, v0))
             runs[(direction, round(v0, 1), id(span))].append(
                 (text, min(u0, u1), max(u0, u1), min(v0, v1), max(v0, v1),
                  span.get("size", 0.0), bold, span.get("font", ""), is_foreign)

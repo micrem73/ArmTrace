@@ -414,8 +414,15 @@ def page_words(page, frame=None):
     joined = []
     for w in once if rules.on("join_split_words") else ():
         head = joined[-1] if joined else None
-        if (head and abs(w.v0 - head.v0) < 0.2 and abs(w.u0 - head.u1) < 0.2
-                and (head.text[-1:].isalpha() or head.text[-1:] == ".") and w.text[:1].isalpha()):
+        if rules.on("join_past_blanks") and w.text.strip():
+            # Blank words lie between the two halves (2022 `Fini Do` + `ganali`).
+            head = next((h for h in reversed(joined) if h.text.strip()), None)
+        past = rules.on("join_past_blanks")
+        if (head and abs(w.v0 - head.v0) < 0.2
+                and (-0.6 < w.u0 - head.u1 < 0.5 if past else abs(w.u0 - head.u1) < 0.2)
+                and ((head.text[-1:].isalpha() or head.text[-1:] == ".") and w.text[:1].isalpha()
+                     # A figure in two spans too (2022 `1` `3,23`, `0` `,18`).
+                     or past and head.text[-1:].isdigit() and re.match(r"[\d,]", w.text))):
             head.text, head.u1 = head.text + w.text, w.u1
         else:
             joined.append(w)
@@ -433,11 +440,36 @@ def page_words(page, frame=None):
     return frame, once
 
 
+def centred_blocks(box, lines, valued, pitch):
+    """The first record of each block, when no rule parts the blocks and each
+    label stands in the middle of its own (MAE P2 2022 `EXP def` beside the
+    seventh country's rows). None where the labels do not account for every
+    record of the box."""
+    def mid(k):
+        return (min(w.v0 for w in box[k]) + max(w.v1 for w in box[k])) / 2
+
+    start, firsts = 0, []
+    for k in lines:
+        if start == len(valued):
+            return None
+        end = 2 * mid(k) - mid(valued[start]) + pitch / 2
+        stop = start
+        while stop < len(valued) and mid(valued[stop]) <= end:
+            stop += 1
+        if stop == start:
+            return None
+        firsts.append(valued[start])
+        start = stop
+    return firsts if start == len(valued) else None
+
+
 def is_note(text):
     """A footnote: one opening as notes do (`(*)`, `Fonte`, ...), or a sentence
     of its own, eight words or more ending a sentence (MAE D, G1, G2, I:
     `LE AUTORIZZAZIONI CON VALORE NULLO SONO CONTABILIZZATE AI SOLI FINI
     DOGANALI (SENZA REGOLAMENTO FINANZIARIO).`)."""
+    if rules.on("company_heading_is_no_note") and text.endswith("& C."):
+        return False                # a partnership's name, however long
     text = text.strip()
     last = text.split()[-1] if text else ""
     # A sentence's end, not an abbreviation's: A1's operator `... AMEDEO LIA S.P.A.`.
@@ -503,6 +535,44 @@ def _page_number(words, levels):
             and min(w.v0 for w in last) > bottom + PAGE_NUMBER_GAP):
         return last
     return []
+
+
+def _shifted_columns(cells, walls):
+    """The header's columns moved to where this page draws them: the one offset
+    putting a wall on the most column edges, on at least half of them."""
+    edges = [c["u0"] for c in cells] + [cells[-1]["u1"]]
+    positions = sorted({round(u, 1) for u, _a, _b in walls})
+
+    def score(d):
+        return sum(any(abs(e + d - x) <= TOL for x in positions) for e in edges)
+
+    offsets = [x - e for x in positions for e in edges if abs(x - e) <= 20]
+    best = max(offsets, key=lambda d: (score(d), -abs(d)), default=None)
+    if best is None or score(best) < 0.5 * len(edges):
+        return None
+    return [{**c, "u0": c["u0"] + best, "u1": c["u1"] + best} for c in cells]
+
+
+def _join_stubs(words, walls, levels):
+    """A row label wrapped over its cell's lines, as one word at their middle,
+    where the row's counts stand (2022 MAE T4 `100 -1000` / `mln`). The cell is
+    between two floors that reach the grid's left edge, left of the next wall."""
+    edges = geo._merge_positions([u for u, _a, _b in walls], TOL)
+    if len(edges) < 2:
+        return words
+    floors = sorted(v for v, a, _b in levels if a <= edges[0] + TOL)
+    for top, bottom in zip(floors, floors[1:]):
+        stub = sorted((w for w in words if w.text.strip() and top < w.vmid < bottom
+                       and edges[0] - TOL <= w.umid <= edges[1]), key=lambda w: (w.v0, w.u0))
+        if len({round(w.v0) for w in stub}) < 2:
+            continue
+        v = (stub[0].v0 + stub[-1].v0) / 2
+        first = stub[0]
+        one = geo.Word(" ".join(w.text.strip() for w in stub),
+                       min(w.u0 for w in stub), max(w.u1 for w in stub),
+                       v, v + first.v1 - first.v0, first.size, first.bold, first.font)
+        words = [w for w in words if w not in stub] + [one]
+    return words
 
 
 def _page_columns(cells, walls):
@@ -1030,6 +1100,8 @@ class Reader:
             self.count("illegible")
             return
         walls, levels, self.floor_pieces = _rules(sp, frame, pieces=True)
+        if self.key in _edition(self.year, "WRAPPED_STUBS", ()):
+            words = _join_stubs(words, walls, levels)
         self.blocks = _rotated_cells(sp, frame, levels)
         foot = _page_number(words, levels)
         words = [w for w in words if w not in foot]
@@ -1046,6 +1118,11 @@ class Reader:
             self.labels_above(header, words, levels)
         else:
             header = self.box_header(words, walls, levels)
+        same = self.cells is not None and self.key in _edition(self.year, "SAME_COLUMNS", ())
+        if same and header:
+            shifted = _shifted_columns(self.cells, walls)
+            if shifted:
+                header["cells"] = shifted
         if header and (self.cells is None or self.matches(header["cells"])):
             first = self.cells is None
             if not self.accept_header(header["cells"], sp.pdf_page):
@@ -1064,7 +1141,7 @@ class Reader:
             self.read_caption(sp, words)
             return
         else:
-            cells = _page_columns(self.cells, walls)
+            cells = (same and _shifted_columns(self.cells, walls)) or _page_columns(self.cells, walls)
             if cells is None:
                 # No grid: the summary page, perhaps under the table's last rows
                 # (MAE L p168: WASS's heading, row and subtotal, then the
@@ -1303,7 +1380,8 @@ class Reader:
                         shape == gra.SHAPE_CODE and values == [] and text):
                     pct = i + 1 < len(band) and band[i + 1].text.strip() in ("%", "%)")
                     values.append((w.text, pct))
-                elif w.text.strip() not in ("%", "%)"):
+                elif w.text.strip() not in (("%", "%)", ")") if rules.on("join_past_blanks")
+                                           else ("%", "%)")):
                     text.append(w.text)
             text = gra.normalise_text(" ".join(text))
             if STAMP.search(text):
@@ -1488,6 +1566,16 @@ class Reader:
                 valued = [k for k, r in enumerate(rows) if figures(r)]
                 if not lines or len(rows) < 2:
                     continue
+                if (rules.on("label_centred_in_block") and col.key == "movimentazioni"
+                        and len(valued) > 1):
+                    firsts = centred_blocks(box, lines, valued, pitch)
+                    if firsts:
+                        texts = [rows[k][i] for k in lines]
+                        for k in lines:
+                            put(box[k], i, "")
+                        for k, text in zip(firsts, texts):
+                            put(box[k], i, text)
+                        continue
                 if len(valued) == 1:
                     # A line of the unit's value with nothing the record prints
                     # already joins the record (N1: the licence over its row,
@@ -1606,8 +1694,35 @@ class Reader:
                 band = [w for w in band if w not in level]
                 if not band:
                     continue
+                if rules.on("amounts_set_low") and self.set_low(band, out):
+                    continue
             out.append(list(band))
         return out
+
+    def set_low(self, band, out):
+        """N1's amounts set under the rest of their row, past the height of
+        it (3 pt, or 10 with the licence's date between): a band of amounts
+        naming no country, given to the last line holding a figure when that
+        one counts shipments and has no amount. A row of their own would lose
+        the country. True when given."""
+        if not self.order:
+            return False
+        cells = geo.cell_matrix([band], self.page_cells)[0]
+        mine = [self.order[i] for i, t in enumerate(cells) if t]
+        if not any(c.type == "amount" for c in mine) or any(c.key == "paese" for c in mine):
+            return False
+        for above in reversed(out):
+            had = [self.order[i] for i, t in enumerate(
+                geo.cell_matrix([above], self.page_cells)[0]) if t]
+            kinds = {c.type for c in had}
+            if not kinds & {"amount", "number"}:
+                continue
+            low = min(w.v0 for w in band) - max(w.v0 for w in above)
+            if "amount" in kinds or not 0 < low < 12:
+                return False
+            above.extend(band)
+            return True
+        return False
 
     def has_value(self, row):
         """A value in a column that holds values. In a text column a value's
@@ -1623,6 +1738,8 @@ class Reader:
         column: the row of an operator with no movement, its own record. The
         text leaves the cell, the value is 0 (maintainer, 2026-10-25: a
         correction, in the row's flags). Edits `row`; returns the flag."""
+        if rules.on("no_movement_from_text_column"):
+            self._move_no_movement(row)
         for i, (t, col) in enumerate(zip(row, self.order)):
             m = NO_MOVEMENT.search(t) if t else None
             if not m or col.type not in ("amount", "number"):
@@ -1633,6 +1750,18 @@ class Reader:
                                      else f"corrected: printed {t!r}, stored 0")
             return self.no_movement_flag
         return None
+
+    def _move_no_movement(self, row):
+        """The sentence across merged cells may begin in the text column left of
+        the values (2022 MAE P1): on a line with no value of its own it is the
+        first value column's. Edits `row`."""
+        values = [i for i, c in enumerate(self.order) if c.type in ("amount", "number")]
+        if not values or any(row[i] for i in values):
+            return
+        for i, t in enumerate(row[:values[0]]):
+            if t and NO_MOVEMENT.fullmatch(t.strip()):
+                row[i], row[values[0]] = "", t.strip()
+                return
 
     def stacked_line(self, row):
         """MAE T4 prints a record on three lines: the values, then the band's
@@ -1788,6 +1917,8 @@ class Reader:
             # On a page's first line too, after a subtotal: nothing continues
             # a subtotal (MAE I p1154 opens on `OCEANIA`).
             closed = (self.last() or {}).get("kind") == "subtotal"
+            if band is not None and rules.on("heading_among_blanks"):
+                band = [w for w in band if w.text.strip()] or band
             if (self.spec.group and band is not None and (not first or closed)
                     and len(geo.column_bands(band)) == 1
                     and min(w.u0 for w in band) < self.page_cells[0]["u1"]):
@@ -1953,6 +2084,15 @@ class Refused(Exception):
     """The table cannot be read as agreed: its header does not match."""
 
 
+def one_currency(result):
+    """A second, empty amount box under a record prints its currency again
+    (2022 MAE E `EUR EUR`): the record's currency is that one."""
+    for row in result.rows:
+        for i, col in enumerate(row["order"]):
+            if col.key == "valuta" and (m := re.fullmatch(r"([A-Z]{3})(?: \1)+", row["cells"][i])):
+                row["cells"][i] = m.group(1)
+
+
 def read_table(year, key, spec=None, root=".", pages=None):
     """`pages` (SourcePage list) instead of the table index: the tests read
     the sources directly, since `Out/` is not in git."""
@@ -1977,6 +2117,8 @@ def read_table(year, key, spec=None, root=".", pages=None):
         label_beside(reader.result)
     if key in _edition(year, "HALVES", ()):
         join_halves(reader.result)
+    if rules.on("currency_printed_twice"):
+        one_currency(reader.result)
     stacked_up(reader.result, getattr(reader, "stacked", None))
     licences_before(reader.result)
     if spec.link:
@@ -2152,7 +2294,8 @@ def read_year_pairs(year, key, spec, pages):
 
 
 DOUBLE_WALL = 4.0         # two rules this close are one wall drawn double (T14.2)
-SCALES = {"K": 1000, "mln": 1000000, "Mio": 1000000, "Mrd": 1000000000}
+SCALES = {"K": 1000, "mln": 1000000, "Mio": 1000000, "Mrd": 1000000000,
+          "mdi": 1000000000}
 RANK = re.compile(r"\(\s*(\d+)\s*\)")
 
 
@@ -2223,7 +2366,13 @@ def read_year_cells(year, key, spec, pages):
                         and min(range(len(mids)), key=lambda k: abs(mids[k] - (w.u0 + w.u1) / 2)) == j]
                 part = {}
                 for t in mine:
-                    kind = (unit if t in SCALES and (t != "mln" or rules.on("mln_unit")) else rank if rank and RANK.fullmatch(t)
+                    # The row's position, printed after the first year's value
+                    # with no brackets (2022 T6 `598,2 mln 1`).
+                    if (rules.on("position_after_first_year") and j == 0 and t.isdigit()
+                            and value.key in part and not cells[0]):
+                        cells[0] = t
+                        continue
+                    kind = (unit if (t == "mdi" and rules.on("position_after_first_year")) or t in SCALES and (t != "mln" or rules.on("mln_unit")) else rank if rank and RANK.fullmatch(t)
                             else value if gra.parse_number(t) is not None else None)
                     if kind is None or kind.key in part:
                         result.issues.append((sp.pdf_page, "outside", f"{label} {t!r}"))
@@ -2231,7 +2380,8 @@ def read_year_cells(year, key, spec, pages):
                     part[kind.key] = t
                 # A zero alone: nothing exported that year, no unit, no rank (T6 `0,0`).
                 alone = list(part) == [value.key] and gra.parse_number(part[value.key]) == 0
-                if part and len(part) < len(measures) and not alone:
+                if part and len(part) < len(measures) - (
+                        rules.on("position_after_first_year") and j == 0) and not alone:
                     result.issues.append((sp.pdf_page, "outside", f"{label}: {' '.join(mine)!r} "
                                           "is not value, unit and rank"))
                 for m in measures:
@@ -2823,6 +2973,10 @@ def read_list(year, key, spec, pages):
                                       f"SOCIETA' {event} {heading.group(2)}", heading.group(3)))
                 started = True
                 continue
+            # A reason that opens the next page, under the page's furniture.
+            if (not started and item and not item["reason"] and text.startswith(REASON)
+                    and rules.on("list_reason_over_pages")):
+                started = True
             if not started and not (first and event):
                 # Above the list: its caption before the first item, furniture after.
                 if row_ord == 0 and not RUNNING_HEAD.search(text) and not STAMP.search(text):

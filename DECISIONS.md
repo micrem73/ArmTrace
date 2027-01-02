@@ -1210,3 +1210,27 @@ written for 2023 are switches now (`lib/rules.py`), off for every year and switc
 `RULES` in `editions/y2023.py`. Their code stays in `lib/`. The 2023 dump is the same byte for
 byte. Still common to every year: the hook itself, `tools/companies.py --same`, and
 `tools/build_site.py` merging an edition's own columns.
+
+## 2027-01-02 — 2022 in the database
+
+162 tables: 157 imported (152 judged PASS by `table-importer`, 5 kept FAIL as print
+discrepancies) and 5 charts not imported. The split of 2022 was already verified and was
+used as it stood; `tablesindex.sqlite` gained `segments.clip` for the cut pages.
+
+- **Reading rules are switches** in `RULES` of `editions/y2022.py`; the code stays in `lib/`,
+  off for every other year. No regression was run (maintainer).
+- **Common code a year can switch on, new with 2022:** MAE fonts read by glyph number
+  (`cid_glyphs`, `lib/data/cid-glyphs.tsv`), grids drawn as pictures (`image_rules`), faux
+  bold printed in partial copies, pale rules in scanned pages (`lib/ocr.py`). Still common to
+  every year: the hooks themselves, and OCR fixes placed on one occurrence (`ocr-fixes.tsv`).
+- **Scanned Difesa annexes are read by OCR** (`Out/ocr/2022/`), misreads corrected from the
+  page images in `lib/data/ocr-fixes.tsv`. Repeated request numbers in 3B are the print's own.
+- **T6 of 2022 prints an unbracketed rank**: stored as `pos`, `posizione` empty.
+- **Open for the maintainer:** T4 p29, T10 p45, T12 p47, T13 p50 and T142 p53 do not add up
+  as printed (their checks FAIL, nothing added to `known.tsv`); company names with no id,
+  among them the four behind the cross-table FAILs of A2 and DOG M1.
+- **B7 + B6 do not match A2 and B1 in the print**: 3.545.443.011,97 + 285.268.970,67 is
+  65.000,00 more than 3.830.646.982,64; each table adds up to its own total. Open:
+  `tools/licence_countries.py` stops on it (`check_totals`), for every year, with 2022 in the
+  database.
+

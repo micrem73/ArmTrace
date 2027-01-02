@@ -2022,3 +2022,210 @@ def test_a_legend_just_beyond_the_cut_is_still_the_tables_note(year, sources):
     """2023 T6's legend starts 0.9 pt past the verified cut of its page."""
     r = extract.read_table(year, "MAE/T6")
     assert [n[2] for n in r.notes] == ["Legenda: K= migliaia €; mln= milioni €; mdi= miliardi €"]
+
+
+def _words_2022(page, printed, key):
+    from lib import rules
+    rules.use("2022")
+    try:
+        doc = pymupdf.open(ROOT / "In" / "2022" / page[0])
+        spans = SourcePage(doc, page[1], printed).get_texttrace()
+        return "".join(chr(c[0]) for s in spans for c in s["chars"])
+    finally:
+        rules.use(None)
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_identity_fonts_are_read_by_their_glyph_numbers(year, sources):
+    """Arial/Times (MAE N2), Calibri (MAE T8.1) and the euro (MEF SALDI) come out
+    as printed, not as glyph numbers or U+FFFD."""
+    vol1, vol2 = "2022_LXVII_n1_VOLUME_I.pdf", "2022_LXVII_n1_VOLUME_II.pdf"
+    assert "Valore fini" in _words_2022((vol1, 942), 938, "MAE/N2")
+    assert "N. autorizzazioni e valore in €" in _words_2022((vol1, 37), 33, "MAE/T81")
+    assert "€ 4.196.402.971,26" in _words_2022((vol2, 7), 1021, "MEF/REL/SALDI")
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_faux_bold_in_partial_copies_is_read_once(year, sources):
+    """MAE I prints its header several times a hair apart, in pieces (`Area Geo`,
+    `rea Geo`, ...): one `Area Geografica`, and the table reads."""
+    from lib import rules
+    rules.use("2022")
+    try:
+        r = read_year("2022", "2022_LXVII_n1_VOLUME_I.pdf", 899, 899, 895, "MAE/I")
+    finally:
+        rules.use(None)
+    assert r.rows and not [i for i in r.issues if "printed" in str(i)]
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_a_grid_drawn_as_a_picture_is_a_grid(year, sources):
+    """MAE O2's rules are a bitmap under the text (p945): the table reads, and
+    its rows add up to the printed total."""
+    from lib import rules
+    rules.use("2022")
+    try:
+        r = read_year("2022", "2022_LXVII_n1_VOLUME_I.pdf", 945, 945, 941, "MAE/O2")
+        assert "PASS" in statuses(r, "MAE/O2") and "FAIL" not in statuses(r, "MAE/O2")
+    finally:
+        rules.use(None)
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_t6_six_years_and_the_position_after_the_first(year, sources):
+    """T6 prints 2022-2017, the row's position after the 2022 value
+    (`598,2 mln 1`) and billions as `mdi`."""
+    from lib import rules
+    rules.use("2022")
+    try:
+        r = read_year("2022", "2022_LXVII_n1_VOLUME_I.pdf", 34, 34, 30, "MAE/T6",
+                      clip=(74.01, 0.0, 464.43, 841.89))
+    finally:
+        rules.use(None)
+    assert len(r.rows) == 25 and not r.issues
+    assert r.rows[0]["cells"][:5] == ["1", "TURCHIA", "598,2", "mln", ""]
+    assert r.rows[3]["cells"][:2] == ["4", "QATAR"] and "mdi" in r.rows[3]["cells"]
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_no_movement_starting_in_the_country_column(year, sources):
+    """P1's `nessuna movimentazione ...` across merged cells begins in `Paese`
+    (p946): its operator's own row, value 0, never glued to a country."""
+    from lib import rules
+    try:
+        r = extract.read_table(year, "MAE/P1")
+    finally:
+        rules.use(None)
+    assert not [x for x in r.rows if "movimentazione" in str(x["cells"])]
+    flagged = [x for x in r.rows if any("nessuna movimentazione" in n
+                                        for n in x.get("notes", []))]
+    assert any("MBDA ITALIA S.p.A." in x["cells"] for x in flagged)
+
+
+@pytest.mark.parametrize("year,key,page", [("2022", "MAE/F1", 801), ("2022", "MAE/A4", 542)])
+def test_2022_later_pages_keep_the_first_headers_columns(year, key, page, sources):
+    """F1's later headers lose walls and A4's last page has none: a subtotal box
+    (`0,00`) is not read as a date, nor a currency as an amount."""
+    from lib import rules
+    try:
+        r = extract.read_table(year, key)
+    finally:
+        rules.use(None)
+    assert not [i for i in r.issues if i[0] == page and i[1].startswith("not a")]
+    assert "FAIL" not in statuses(r, key)
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_a_currency_printed_twice_in_one_record_is_one(year, sources):
+    """MAE E boxes a second, empty amount with its own `EUR` under a record
+    (p747): the record's currency is EUR, and the subtotal adds up."""
+    from lib import rules
+    try:
+        r = extract.read_table(year, "MAE/E")
+    finally:
+        rules.use(None)
+    assert "FAIL" not in statuses(r, "MAE/E")
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_t4_a_wrapped_band_label_loses_no_values(year, sources):
+    """T4's `100 -1000` / `mln` wraps onto the values' and the percentages'
+    lines: every band keeps its values and the columns add up to TOTALE."""
+    from lib import rules
+    try:
+        r = extract.read_table(year, "MAE/T4")
+    finally:
+        rules.use(None)
+    # The print's own error: 2022's bands hold 87 countries, its TOTALE says 84.
+    fails = [c for c in extract.checks(r, extract.specs(year)[r.key]) if c[3] == "FAIL"]
+    assert [(c[0], c[1], c[2]) for c in fails] == [
+        ("total p29 n_paesi_destinatari 2022", "84", 87)]
+    assert [x["cells"][0] for x in r.rows][1] == "100 -1000 mln"
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_the_pale_scan_gives_every_numbered_row_of_3a_and_3b(year):
+    """Broken rules, specks and a totals box: 91 and 370 records, and the
+    printed totals."""
+    for key, count in (("DIFESA/A2C6/3A", 91), ("DIFESA/A2C6/3B", 370)):
+        r = extract.read_table(year, key)
+        data = [x for x in r.rows if x["kind"] == "data"]
+        assert [x["cells"][0] for x in data] == [str(n) for n in range(1, count + 1)]
+        assert not any("€ " in c for c in data[-1]["cells"])
+        assert "FAIL" not in statuses(r, key)
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_the_register_lists_23_and_14_companies(year):
+    """p1002: I.A.S.'s number misread; p1003 opens on INTECH's reason."""
+    r = extract.read_table(year, "DIFESA/A5/2")
+    assert len(r.rows) == 23 + 14 and not r.issues
+    by_name = {x["cells"][1]: x["cells"] for x in r.rows}
+    assert {"BATS ITALIA S.r.l.", "ZF PADOVA S.r.l.", "I.A.S. S.r.l."} <= set(by_name)
+    assert by_name["INTECH MICROWAVES S.r.l."][-1].startswith("la Società non ha presentato")
+    assert "FAIL" not in statuses(r, "DIFESA/A5/2")
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_t6_every_years_column_is_labelled_with_six_years(year):
+    columns = {c.key: c for c in extract.specs(year)["MAE/T6"].columns}
+    for key in ("valore", "unita", "posizione"):
+        assert "Y-5" in columns[key].labels, key
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_a_heading_among_blank_words_opens_its_group(year):
+    """p553: `AFRICA SETT-VICINO M.O.` after p552's subtotal, with two blanks."""
+    for key in ("MAE/B4", "MAE/D"):
+        r = extract.read_table(year, key)
+        qatar = [x for x in r.rows if x["kind"] == "data" and "QATAR" in x["cells"]]
+        groups = [" ".join(x["group"].split()) for x in qatar]
+        assert groups == ["AFRICA SETT-VICINO M.O."], key
+        assert not [x for x in r.rows if x["kind"] == "subtotal"
+                    and any("AFRICA SETT" in c or "EUROPA" in c for c in x["cells"])], key
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_a_word_split_around_blanks_is_one_word(year):
+    for key in ("MAE/A1", "MAE/B1", "MAE/F1", "MAE/G2"):
+        r = extract.read_table(year, key)
+        text = " | ".join(c for x in r.rows for c in x["cells"])
+        text += " | ".join(str(t[2]) for t in r.totals)
+        assert not {"Do ganali", "g rammi", "Coop erazione"} & {m for m in ("Do ganali", "g rammi", "Coop erazione") if m in text}, key
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_a_company_ending_and_c_is_a_heading_not_a_footnote(year):
+    r = extract.read_table(year, "MAE/E")
+    row = [x for x in r.rows if x["kind"] == "data" and x["pdf_page"] == 753
+           and "1.350.000,00" in x["cells"]]
+    assert row and "INVERNIZZI PRESSE" in row[0]["group"]
+    assert not any("INVERNIZZI" in str(n) for n in r.notes)
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_a_lone_bracket_is_no_part_of_a_summary_label(year):
+    r = extract.read_table(year, "MAE/I")
+    assert not [t for t in r.totals if t[2].rstrip("(% )") != t[2].rstrip("(%)").rstrip()
+                or ": )" in t[2]]
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_n1_amounts_set_low_stay_on_their_row(year):
+    r = extract.read_table(year, "MAE/N1")
+    data = [x["cells"] for x in r.rows if x["kind"] == "data" and x["pdf_page"] in (938, 939, 940)]
+    assert data and not [c for c in data
+                         if any("," in t for t in c[6:8]) and not c[5]]
+    assert any("GB" == c[5] and "3.648.092,19" in c[6] and c[8] == "176" for c in data)
+
+
+@pytest.mark.parametrize("year", ["2022"])
+def test_2022_p2_a_centred_movement_names_its_whole_block(year):
+    r = extract.read_table(year, "MAE/P2")
+    t, i = 1, 3                 # movimentazioni, valore in euro
+    data = [x for x in r.rows if x["kind"] == "data"]
+    assert not [x["cells"] for x in data
+                if not x["cells"][t] and "nessuna" not in " ".join(x["cells"]).lower()
+                and "GT2" not in " ".join(x["cells"])]
+    gt1 = [x["cells"] for x in data if "79.411,09" in x["cells"][i]]
+    assert gt1[0][t] == "IMP def"
